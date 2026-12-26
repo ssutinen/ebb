@@ -17,7 +17,8 @@ import {
 } from './slots';
 import { editorJsonToMarkdown, markdownToEditorHtml } from './markdown';
 import { buildReceiptData, formatReceiptMarkdown } from './receipts';
-import { normalizeState } from './storage';
+import { normalizeState, createSeedState } from './storage';
+import { readStateFromFile, writeStateToFile, type FileHandleLike } from './persistence';
 
 const NOW = new Date('2026-12-26T12:00:00.000Z');
 
@@ -450,6 +451,41 @@ describe('Projects & Automatic Receipt Reporting', () => {
 		expect(md).not.toContain('PRIVATE PROJECT NOTES');
 	});
 });
+
+describe('Local File Auto-Sync Persistence', () => {
+	it('writes and reads back complete Ebb state cleanly via a FileHandleLike adapter', async () => {
+		let storedContent = '';
+		const mockHandle: FileHandleLike = {
+			name: 'ebb-data.json',
+			async createWritable() {
+				return {
+					async write(data: string) {
+						storedContent = data;
+					},
+					async close() {}
+				};
+			},
+			async getFile() {
+				return {
+					async text() {
+						return storedContent;
+					}
+				} as File;
+			}
+		};
+
+		const seed = createSeedState(NOW);
+		await writeStateToFile(mockHandle, seed);
+		expect(storedContent).toContain('"version": 3');
+
+		const restored = await readStateFromFile(mockHandle, NOW);
+		expect(restored).not.toBeNull();
+		expect(restored?.workspaces.length).toBe(seed.workspaces.length);
+		expect(restored?.projects.length).toBe(seed.projects.length);
+		expect(restored?.items.length).toBe(seed.items.length);
+	});
+});
+
 
 
 

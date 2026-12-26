@@ -34,8 +34,32 @@ import {
 	generateId,
 	loadState,
 	normalizeState,
-	saveState
+	saveState,
+	STORAGE_KEY
 } from '../engine/storage';
+import {
+	clearFileHandleFromIdb,
+	isFileSyncSupported,
+	loadFileHandleFromIdb,
+	loadStateFromIdb,
+	pickExistingSyncFile,
+	pickNewSyncFile,
+	queryFileReadWritePermission,
+	readStateFromFile,
+	requestBrowserPersistence,
+	requestFileReadWritePermission,
+	saveFileHandleToIdb,
+	saveStateToIdb,
+	writeStateToFile,
+	type BrowserPersistenceStatus,
+	type FileHandleLike,
+	type FileSyncStatus
+} from '../engine/persistence';
+
+interface BeforeInstallPromptEvent extends Event {
+	prompt(): Promise<void>;
+	userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 export interface CaptureOptions {
 	text: string;
@@ -61,6 +85,16 @@ class EbbStore {
 	theme = $state<'light' | 'dark' | 'system'>('light');
 	now = $state<Date>(new Date());
 
+	// Durability, Local File Sync & PWA states
+	browserPersistence = $state<BrowserPersistenceStatus>('unknown');
+	fileSyncStatus = $state<FileSyncStatus>('unlinked');
+	linkedFileName = $state<string | null>(null);
+	lastFileSyncAt = $state<string | null>(null);
+	fileSyncError = $state<string | null>(null);
+	pwaInstalled = $state<boolean>(false);
+	pwaInstallAvailable = $state<boolean>(false);
+	serviceWorkerReady = $state<boolean>(false);
+
 	// UI surface states
 	hydrated = $state<boolean>(false);
 	activeNoteItemId = $state<string | null>(null);
@@ -80,6 +114,9 @@ class EbbStore {
 
 	private toastTimer: ReturnType<typeof setTimeout> | null = null;
 	private clockTimer: ReturnType<typeof setInterval> | null = null;
+	private fileWriteTimer: ReturnType<typeof setTimeout> | null = null;
+	private syncFileHandle: FileHandleLike | null = null;
+	private deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 
 	// Derived active workspace & workspace-scoped views
 	activeWorkspace = $derived<Workspace>(
@@ -139,6 +176,8 @@ class EbbStore {
 	}
 
 	init(): () => void {
+		const hadLocalStorage =
+			typeof window !== 'undefined' && window.localStorage.getItem(STORAGE_KEY) !== null;
 		const loaded = loadState(new Date());
 		const currentNow = new Date();
 		this.now = currentNow;
@@ -159,6 +198,30 @@ class EbbStore {
 		this.applyThemeAttribute();
 		this.persist();
 
+		// Async durability & PWA initialization
+		void this.initDurabilityAndPwa(hadLocalStorage);
+
+		const onBeforeInstallPrompt = (e: Event) => {
+			e.preventDefault();
+			this.deferredInstallPrompt = e as BeforeInstallPromptEvent;
+			this.pwaInstallAvailable = true;
+		};
+
+		const onAppInstalled = () => {
+			this.pwaInstalled = true;
+			this.pwaInstallAvailable = false;
+			this.deferredInstallPrompt = null;
+			this.showToast('Ebb installed for offline use');
+		};
+
+		if (typeof window !== 'undefined') {
+			this.pwaInstalled =
+				window.matchMedia('(display-mode: standalone)').matches ||
+				Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+			window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+			window.addEventListener('appinstalled', onAppInstalled);
+		}
+
 		// Periodically refresh clock for decay transitions and midnight Done Today reset
 		this.clockTimer = setInterval(() => {
 			this.tickNow();
@@ -167,6 +230,84 @@ class EbbStore {
 		return () => {
 			if (this.clockTimer) clearInterval(this.clockTimer);
 			if (this.toastTimer) clearTimeout(this.toastTimer);
+			if (this.fileWriteTimer) clearTimeout(this.fileWriteTimer);
+			if (typeof window !== 'undefined') {
+				window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+				window.removeEventListener('appinstalled', onAppInstalled);
+			}
+		};
+	}
+
+	private async initDurabilityAndPwa(hadLocalStorage: boolean) {
+		// 1. If localStorage was cleared/evicted, transparently recover from IndexedDB mirror
+		if (!hadLocalStorage) {
+			const recovered = await loadStateFromIdb(new Date());
+			if (recovered) {
+				this.applyLoadedState(recovered);
+				saveState(recovered);
+				this.showToast('Recovered workspace from local IndexedDB backup');
+			}
+		}
+
+		// 2. Request persistent storage from the browser
+		this.browserPersistence = await requestBrowserPersistence();
+
+		// 3. Check Service Worker offline readiness
+		if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+			navigator.serviceWorker.ready
+				.then(() => {
+					this.serviceWorkerReady = true;
+				})
+				.catch(() => {
+					this.serviceWorkerReady = false;
+				});
+		}
+
+		// 4. Restore previously linked local file handle if File System Access API is supported
+		if (!isFileSyncSupported()) {
+			this.fileSyncStatus = 'unsupported';
+			return;
+		}
+
+		const savedHandle = await loadFileHandleFromIdb();
+		if (!savedHandle) {
+			this.fileSyncStatus = 'unlinked';
+			return;
+		}
+
+		this.syncFileHandle = savedHandle;
+		this.linkedFileName = savedHandle.name;
+		const perm = await queryFileReadWritePermission(savedHandle);
+		if (perm === 'granted') {
+			this.fileSyncStatus = 'connected';
+		} else {
+			this.fileSyncStatus = 'needs-permission';
+		}
+	}
+
+	private applyLoadedState(next: EbbState) {
+		const now = new Date();
+		const { items: swept } = sweepCompost(next.items, next.settings, now);
+		this.workspaces = next.workspaces;
+		this.activeWorkspaceId = next.activeWorkspaceId;
+		this.projects = next.projects;
+		this.items = swept;
+		this.settings = next.settings;
+		this.theme = next.theme;
+		this.activeNoteItemId = null;
+		this.activeProjectId = null;
+		this.applyThemeAttribute();
+	}
+
+	private getSnapshot(): EbbState {
+		return {
+			version: 3,
+			workspaces: this.workspaces,
+			activeWorkspaceId: this.activeWorkspaceId,
+			projects: this.projects,
+			items: this.items,
+			settings: this.settings,
+			theme: this.theme
 		};
 	}
 
@@ -212,16 +353,156 @@ class EbbStore {
 
 	private persist() {
 		if (!this.hydrated || typeof window === 'undefined') return;
-		const snapshot: EbbState = {
-			version: 3,
-			workspaces: this.workspaces,
-			activeWorkspaceId: this.activeWorkspaceId,
-			projects: this.projects,
-			items: this.items,
-			settings: this.settings,
-			theme: this.theme
-		};
+		const snapshot = this.getSnapshot();
 		saveState(snapshot);
+		void saveStateToIdb(snapshot);
+		this.scheduleFileSync();
+	}
+
+	private scheduleFileSync() {
+		if (!this.syncFileHandle || this.fileSyncStatus !== 'connected') return;
+		if (this.fileWriteTimer) clearTimeout(this.fileWriteTimer);
+		this.fileWriteTimer = setTimeout(() => {
+			void this.flushToLinkedFile(false);
+		}, 450);
+	}
+
+	private async flushToLinkedFile(notify: boolean) {
+		if (!this.syncFileHandle) return;
+		try {
+			this.fileSyncStatus = 'syncing';
+			this.fileSyncError = null;
+			await writeStateToFile(this.syncFileHandle, this.getSnapshot());
+			this.fileSyncStatus = 'connected';
+			this.lastFileSyncAt = new Date().toISOString();
+			if (notify) {
+				this.showToast(`Synced to ${this.linkedFileName}`);
+			}
+		} catch (err) {
+			this.fileSyncStatus = 'error';
+			this.fileSyncError =
+				err instanceof Error ? err.message : 'Could not write to local file';
+		}
+	}
+
+	// --- Local File Auto-Sync & PWA Actions ---
+
+	async linkNewLocalFile() {
+		if (!isFileSyncSupported()) {
+			this.fileSyncStatus = 'unsupported';
+			return;
+		}
+		const handle = await pickNewSyncFile();
+		if (!handle) return;
+		this.syncFileHandle = handle;
+		this.linkedFileName = handle.name;
+		await saveFileHandleToIdb(handle);
+		await this.flushToLinkedFile(true);
+	}
+
+	async openExistingLocalFile() {
+		if (!isFileSyncSupported()) {
+			this.fileSyncStatus = 'unsupported';
+			return;
+		}
+		const handle = await pickExistingSyncFile();
+		if (!handle) return;
+
+		const perm = await requestFileReadWritePermission(handle);
+		if (perm !== 'granted') {
+			this.showToast('File write permission was not granted');
+			return;
+		}
+
+		try {
+			const loaded = await readStateFromFile(handle, new Date());
+			this.syncFileHandle = handle;
+			this.linkedFileName = handle.name;
+			await saveFileHandleToIdb(handle);
+
+			if (loaded) {
+				this.applyLoadedState(loaded);
+				saveState(loaded);
+				void saveStateToIdb(loaded);
+				this.fileSyncStatus = 'connected';
+				this.lastFileSyncAt = new Date().toISOString();
+				this.fileSyncError = null;
+				this.showToast(`Loaded & synced with ${handle.name}`);
+			} else {
+				// Empty file: write current state into it
+				await this.flushToLinkedFile(true);
+			}
+		} catch {
+			this.showToast('Could not read JSON from selected file');
+		}
+	}
+
+	async reconnectLocalFile() {
+		if (!this.syncFileHandle) return;
+		const perm = await requestFileReadWritePermission(this.syncFileHandle);
+		if (perm === 'granted') {
+			this.fileSyncStatus = 'connected';
+			this.fileSyncError = null;
+			await this.flushToLinkedFile(true);
+		} else {
+			this.showToast('Permission needed to resume file sync');
+		}
+	}
+
+	async pullFromLocalFile() {
+		if (!this.syncFileHandle) return;
+		const perm = await requestFileReadWritePermission(this.syncFileHandle);
+		if (perm !== 'granted') {
+			this.fileSyncStatus = 'needs-permission';
+			return;
+		}
+		try {
+			const loaded = await readStateFromFile(this.syncFileHandle, new Date());
+			if (!loaded) {
+				this.showToast('Linked file does not contain valid Ebb data');
+				return;
+			}
+			this.applyLoadedState(loaded);
+			saveState(loaded);
+			void saveStateToIdb(loaded);
+			this.fileSyncStatus = 'connected';
+			this.lastFileSyncAt = new Date().toISOString();
+			this.fileSyncError = null;
+			this.showToast(`Pulled latest from ${this.linkedFileName}`);
+		} catch {
+			this.showToast('Failed to read from linked file');
+		}
+	}
+
+	async syncToFileNow() {
+		if (!this.syncFileHandle) return;
+		const perm = await requestFileReadWritePermission(this.syncFileHandle);
+		if (perm !== 'granted') {
+			this.fileSyncStatus = 'needs-permission';
+			return;
+		}
+		await this.flushToLinkedFile(true);
+	}
+
+	async unlinkLocalFile() {
+		if (this.fileWriteTimer) clearTimeout(this.fileWriteTimer);
+		this.syncFileHandle = null;
+		this.linkedFileName = null;
+		this.lastFileSyncAt = null;
+		this.fileSyncError = null;
+		this.fileSyncStatus = isFileSyncSupported() ? 'unlinked' : 'unsupported';
+		await clearFileHandleFromIdb();
+		this.showToast('Unlinked local file (your file was kept on disk)');
+	}
+
+	async installPwa() {
+		if (!this.deferredInstallPrompt) return;
+		await this.deferredInstallPrompt.prompt();
+		const { outcome } = await this.deferredInstallPrompt.userChoice;
+		if (outcome === 'accepted') {
+			this.pwaInstallAvailable = false;
+			this.deferredInstallPrompt = null;
+		}
 	}
 
 	showToast(message: string) {

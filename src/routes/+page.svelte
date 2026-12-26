@@ -7,7 +7,8 @@
 		Moon,
 		Sun,
 		Waves,
-		Briefcase
+		Briefcase,
+		HardDrive
 	} from '@lucide/svelte';
 	import { ebb } from '../lib/state/ebb.svelte';
 	import CaptureBar from '#lib/components/CaptureBar.svelte';
@@ -172,6 +173,19 @@
 				>
 					<ReceiptText size={15} />
 					<span>Receipt</span>
+				</button>
+			{/if}
+
+			{#if ebb.fileSyncStatus === 'needs-permission'}
+				<button
+					type="button"
+					id="header-reconnect-file-btn"
+					class="reconnect-pill"
+					title={`Resume auto-syncing to ${ebb.linkedFileName}`}
+					onclick={() => ebb.reconnectLocalFile()}
+				>
+					<HardDrive size={13} />
+					<span>Reconnect file</span>
 				</button>
 			{/if}
 
@@ -380,6 +394,24 @@
 	.nav-icon-btn:hover {
 		background: var(--bg-recessed);
 		color: var(--ink-primary);
+	}
+
+	.reconnect-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 5px 10px;
+		border-radius: 999px;
+		font-size: 0.77rem;
+		font-weight: 500;
+		background: var(--anchor-surface);
+		border: 1px solid var(--anchor-border);
+		color: var(--anchor-ink);
+		transition: opacity 140ms ease;
+	}
+
+	.reconnect-pill:hover {
+		opacity: 0.88;
 	}
 
 	.pinned-capture {

@@ -8,12 +8,23 @@
 		RotateCcw,
 		Trash2,
 		Plus,
-		ReceiptText
+		ReceiptText,
+		HardDrive,
+		FolderOpen,
+		RefreshCw,
+		Unlink,
+		ShieldCheck,
+		Smartphone
 	} from '@lucide/svelte';
 	import { ebb } from '../state/ebb.svelte';
 
 	let fileInputEl: HTMLInputElement | null = $state(null);
 	let newWorkspaceName = $state('');
+
+	function formatSyncTime(iso: string | null): string {
+		if (!iso) return '';
+		return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+	}
 
 	function handleAddWorkspace() {
 		if (!newWorkspaceName.trim()) return;
@@ -198,8 +209,182 @@
 
 				<div class="setting-block subtle-block">
 					<div class="setting-row">
-						<span>Local-first backups</span>
-						<span class="setting-val">Stored in browser</span>
+						<span>Local file auto-sync</span>
+						<span class="setting-val">
+							{#if ebb.fileSyncStatus === 'connected' || ebb.fileSyncStatus === 'syncing'}
+								Synced · {ebb.linkedFileName}
+							{:else if ebb.fileSyncStatus === 'needs-permission'}
+								Reconnect · {ebb.linkedFileName}
+							{:else if ebb.fileSyncStatus === 'unsupported'}
+								Browser fallback
+							{:else}
+								Not linked
+							{/if}
+						</span>
+					</div>
+
+					<p class="setting-desc">
+						Link Ebb to a real JSON file on disk (e.g. inside iCloud Drive, Dropbox, Syncthing, or
+						Documents) so every change writes straight to disk and browser eviction can't lose your
+						data.
+					</p>
+
+					{#if ebb.fileSyncStatus === 'connected' || ebb.fileSyncStatus === 'syncing'}
+						<div class="sync-status-card connected">
+							<div class="sync-card-info">
+								<HardDrive size={15} />
+								<div>
+									<strong>{ebb.linkedFileName}</strong>
+									<span class="sync-sub">
+										{#if ebb.fileSyncStatus === 'syncing'}
+											Writing to disk…
+										{:else if ebb.lastFileSyncAt}
+											Auto-sync active · last saved {formatSyncTime(ebb.lastFileSyncAt)}
+										{:else}
+											Auto-sync active · writes on every change
+										{/if}
+									</span>
+								</div>
+							</div>
+							<div class="btn-row">
+								<button
+									type="button"
+									id="file-sync-now-btn"
+									class="btn-subtle"
+									onclick={() => ebb.syncToFileNow()}
+								>
+									<RefreshCw size={13} />
+									<span>Sync now</span>
+								</button>
+								<button
+									type="button"
+									id="file-pull-btn"
+									class="btn-subtle"
+									onclick={() => ebb.pullFromLocalFile()}
+								>
+									<Download size={13} />
+									<span>Pull from file</span>
+								</button>
+								<button
+									type="button"
+									id="file-unlink-btn"
+									class="btn-ghost"
+									onclick={() => ebb.unlinkLocalFile()}
+								>
+									<Unlink size={13} />
+									<span>Unlink</span>
+								</button>
+							</div>
+						</div>
+					{:else if ebb.fileSyncStatus === 'needs-permission'}
+						<div class="sync-status-card prompt">
+							<div class="sync-card-info">
+								<HardDrive size={15} />
+								<div>
+									<strong>{ebb.linkedFileName}</strong>
+									<span class="sync-sub">
+										Browsers ask for 1-click confirmation after restart to resume writing.
+									</span>
+								</div>
+							</div>
+							<div class="btn-row">
+								<button
+									type="button"
+									id="file-reconnect-btn"
+									class="btn-primary"
+									onclick={() => ebb.reconnectLocalFile()}
+								>
+									<RefreshCw size={13} />
+									<span>Reconnect file</span>
+								</button>
+								<button
+									type="button"
+									class="btn-subtle"
+									onclick={() => ebb.pullFromLocalFile()}
+								>
+									<Download size={13} />
+									<span>Pull from file</span>
+								</button>
+								<button type="button" class="btn-ghost" onclick={() => ebb.unlinkLocalFile()}>
+									<Unlink size={13} />
+									<span>Unlink</span>
+								</button>
+							</div>
+						</div>
+					{:else if ebb.fileSyncStatus === 'unsupported'}
+						<p class="unsupported-note">
+							This browser doesn't support persistent local file handles (available on desktop
+							Chrome, Edge, Brave, and Arc). IndexedDB mirroring, PWA install, and manual JSON
+							backups remain active below.
+						</p>
+					{:else}
+						<div class="btn-row">
+							<button
+								type="button"
+								id="link-new-file-btn"
+								class="btn-primary"
+								onclick={() => ebb.linkNewLocalFile()}
+							>
+								<HardDrive size={14} />
+								<span>Link new file</span>
+							</button>
+							<button
+								type="button"
+								id="open-existing-file-btn"
+								class="btn-subtle"
+								onclick={() => ebb.openExistingLocalFile()}
+							>
+								<FolderOpen size={14} />
+								<span>Open existing file</span>
+							</button>
+						</div>
+					{/if}
+
+					{#if ebb.fileSyncError}
+						<p class="sync-error">{ebb.fileSyncError}</p>
+					{/if}
+
+					<div class="durability-pills">
+						<span
+							class={['durability-pill', ebb.browserPersistence === 'persisted' && 'good']}
+							title="Browser persistent storage status + IndexedDB mirror"
+						>
+							<ShieldCheck size={13} />
+							{#if ebb.browserPersistence === 'persisted'}
+								Browser storage: Persistent + IndexedDB mirror
+							{:else}
+								Browser storage: IndexedDB mirror active
+							{/if}
+						</span>
+
+						<span class={['durability-pill', (ebb.serviceWorkerReady || ebb.pwaInstalled) && 'good']}>
+							<Smartphone size={13} />
+							{#if ebb.pwaInstalled}
+								Installed PWA · Offline-ready
+							{:else if ebb.serviceWorkerReady}
+								PWA offline cache ready
+							{:else}
+								PWA installable
+							{/if}
+						</span>
+
+						{#if ebb.pwaInstallAvailable && !ebb.pwaInstalled}
+							<button
+								type="button"
+								id="install-pwa-btn"
+								class="btn-subtle"
+								onclick={() => ebb.installPwa()}
+							>
+								<Smartphone size={13} />
+								<span>Install Ebb app</span>
+							</button>
+						{/if}
+					</div>
+				</div>
+
+				<div class="setting-block subtle-block">
+					<div class="setting-row">
+						<span>Manual exports &amp; restore</span>
 					</div>
 					<div class="btn-row">
 						<button type="button" class="btn-subtle" onclick={handleExportJson}>
@@ -459,6 +644,88 @@
 		align-items: center;
 		gap: 8px;
 		flex-wrap: wrap;
+	}
+
+	.sync-status-card {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px 14px;
+		border-radius: var(--radius-md);
+		background: var(--bg-canvas);
+		border: 1px solid var(--border-hairline);
+	}
+
+	.sync-status-card.connected {
+		border-color: var(--sage-ink);
+	}
+
+	.sync-status-card.prompt {
+		background: var(--anchor-surface);
+		border-color: var(--anchor-border);
+	}
+
+	.sync-card-info {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		color: var(--ink-primary);
+		font-size: 0.86rem;
+	}
+
+	.sync-card-info strong {
+		display: block;
+		font-family: var(--font-mono);
+		font-size: 0.82rem;
+	}
+
+	.sync-sub {
+		display: block;
+		font-size: 0.78rem;
+		color: var(--ink-muted);
+		margin-top: 2px;
+	}
+
+	.unsupported-note {
+		margin: 0;
+		font-size: 0.79rem;
+		color: var(--ink-muted);
+		padding: 9px 11px;
+		border-radius: var(--radius-sm);
+		background: var(--bg-canvas);
+		border: 1px dashed var(--border-dashed);
+	}
+
+	.sync-error {
+		margin: 0;
+		font-size: 0.79rem;
+		color: var(--anchor-ink);
+	}
+
+	.durability-pills {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		flex-wrap: wrap;
+		margin-top: 4px;
+	}
+
+	.durability-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 4px 9px;
+		border-radius: 999px;
+		font-size: 0.74rem;
+		color: var(--ink-secondary);
+		background: var(--bg-canvas);
+		border: 1px solid var(--border-hairline);
+	}
+
+	.durability-pill.good {
+		background: var(--sage-pill);
+		border-color: transparent;
+		color: var(--sage-ink);
 	}
 
 	.shortcuts-note {

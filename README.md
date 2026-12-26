@@ -20,6 +20,8 @@ Built with **SvelteKit (Svelte 5)**, **TypeScript**, **TipTap** (live inline-ren
 - **Guilt-Free Recovery (Fresh Slate):** Returning after `amnesiaDays` of inactivity offers to sweep stale soft items cleanly into Compost while keeping real Hard Anchors intact.
 - **Zero-Overhead Status Receipts:** Weekly or biweekly digest automatically grouped by active Projects (with `No progress` fallback and blockers) plus unattached completed work and parked breadcrumbs (excluding private item and project notes), with 1-click Copy as Markdown.
 
+- **Local File Auto-Sync & Offline PWA:** Mirrors browser storage (`localStorage` + `IndexedDB` + `navigator.storage.persist()`), installs as an offline-capable PWA with a SvelteKit precaching service worker, and supports binding directly to a real JSON file on disk (via the File System Access API — e.g., inside iCloud Drive, Dropbox, or Syncthing) so browser eviction can never lose your data.
+
 ## Development
 
 ```bash
@@ -34,3 +36,13 @@ npm run test
 npm run check
 npm run build
 ```
+
+## Static Cloudflare Worker Deployment
+
+`wrangler.jsonc` is preconfigured for Cloudflare Workers Static Assets (`./build`):
+
+```bash
+npm run build
+npx wrangler deploy
+```
+
