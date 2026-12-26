@@ -92,22 +92,56 @@ export function getSortedPileItems(
 }
 
 /**
+ * Returns true when a soft item is still a bare quick-capture (no breadcrumb and no notes).
+ */
+export function isThinItem(item: Item): boolean {
+  if (item.kind !== 'soft') return false;
+  const hasBreadcrumb = Boolean(item.breadcrumb && item.breadcrumb.trim().length > 0);
+  const hasNotes = Boolean(item.notes && item.notes.trim().length > 0);
+  return !hasBreadcrumb && !hasNotes;
+}
+
+/**
+ * Identifies under-specified soft items that have been bounced or left unshaped
+ * long enough that a calm 2-minute refinement prompt can unlock them.
+ */
+export function needsShaping(
+  item: Item,
+  settings: UserSettings,
+  now: Date = new Date()
+): boolean {
+  if (!isThinItem(item)) return false;
+  if (item.status !== 'pile' && item.status !== 'active') return false;
+  return item.bounceCount >= 2 || getDecayProgress(item, settings, now) >= 0.45;
+}
+
+export type PickOneFilterMode = 'any' | 'low' | 'shape';
+
+/**
  * "Just Hand Me One" choice-overload bypass selector.
- * Returns one eligible item from the Pile, honoring the optional Low Battery filter
- * and skipping items the user just passed in this session until the pool wraps.
+ * Supports three modes:
+ * - 'any': any soft item in The Pile
+ * - 'low': Low Battery items (energy === 'low')
+ * - 'shape': bare quick-captures needing 2 minutes of enrichment (prioritizing bounced/aging ones)
  */
 export function pickOneFromPile(
   items: Item[],
   settings: UserSettings,
   options: {
-    lowBatteryOnly: boolean;
+    mode?: PickOneFilterMode;
+    lowBatteryOnly?: boolean;
     passedIds: string[];
   },
   now: Date = new Date()
 ): { item: Item | null; poolCount: number; wrapped: boolean } {
+  const mode: PickOneFilterMode = options.mode ?? (options.lowBatteryOnly ? 'low' : 'any');
+
   const candidates = getSortedPileItems(items, settings, now).filter((item) => {
-    if (options.lowBatteryOnly) {
+    if (mode === 'low') {
       return item.energy === 'low';
+    }
+    if (mode === 'shape') {
+      return isThinItem(item);
     }
     return true;
   });
@@ -121,8 +155,14 @@ export function pickOneFromPile(
   const pool = unpassed.length > 0 ? unpassed : candidates;
   const wrapped = unpassed.length === 0 && options.passedIds.length > 0;
 
-  // Gently favor lower bounceCount & fresher items so choice feels supportive, not punishing
   const ranked = [...pool].sort((a, b) => {
+    if (mode === 'shape') {
+      // Surface highest-friction (most bounced / oldest) rough captures first for gentle shaping
+      const scoreA = a.bounceCount * 0.5 + getDecayProgress(a, settings, now);
+      const scoreB = b.bounceCount * 0.5 + getDecayProgress(b, settings, now);
+      return scoreB - scoreA;
+    }
+    // In Any / Low Battery modes, gently favor lower bounceCount & fresher items
     const scoreA = a.bounceCount * 0.25 + getDecayProgress(a, settings, now);
     const scoreB = b.bounceCount * 0.25 + getDecayProgress(b, settings, now);
     return scoreA - scoreB;

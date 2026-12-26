@@ -47,7 +47,7 @@
 			type="button"
 			id="pick-one-trigger"
 			class="pick-one-btn"
-			onclick={() => (ebb.pickOneOpen = true)}
+			onclick={() => ebb.openPickOne('any')}
 		>
 			<Shuffle size={14} />
 			<span>Pick one for me</span>
@@ -113,8 +113,15 @@
 							</p>
 						{/if}
 
-						{#if item.contextCue}
-							<span class="slot-context">{item.contextCue}</span>
+						{#if item.projectId || item.contextCue}
+							<div class="slot-submeta">
+								{#if item.projectId && ebb.getProjectName(item.projectId)}
+									<span class="slot-project">{ebb.getProjectName(item.projectId)}</span>
+								{/if}
+								{#if item.contextCue}
+									<span class="slot-context">{item.contextCue}</span>
+								{/if}
+							</div>
 						{/if}
 					</button>
 
@@ -437,6 +444,22 @@
 	.crumb-marker {
 		color: var(--ink-muted);
 		flex-shrink: 0;
+	}
+
+	.slot-submeta {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
+	.slot-project {
+		font-size: 0.72rem;
+		font-weight: 500;
+		color: var(--ink-secondary);
+		background: var(--bg-recessed);
+		padding: 2px 7px;
+		border-radius: 999px;
 	}
 
 	.slot-context {

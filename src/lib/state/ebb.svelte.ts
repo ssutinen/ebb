@@ -4,6 +4,8 @@ import type {
 	EnergyLevel,
 	Item,
 	ItemKind,
+	Project,
+	ProjectStatus,
 	ReceiptCadence,
 	UserSettings,
 	Workspace
@@ -42,11 +44,13 @@ export interface CaptureOptions {
 	energy: EnergyLevel;
 	contextCue: string | null;
 	includeInReceipt: boolean;
+	projectId?: string | null;
 }
 
 class EbbStore {
 	workspaces = $state<Workspace[]>(createDefaultWorkspaces(new Date()));
 	activeWorkspaceId = $state<string>('work');
+	projects = $state<Project[]>([]);
 	items = $state<Item[]>([]);
 	settings = $state<UserSettings>({
 		decayDays: 10,
@@ -60,9 +64,13 @@ class EbbStore {
 	// UI surface states
 	hydrated = $state<boolean>(false);
 	activeNoteItemId = $state<string | null>(null);
+	noteFocusBreadcrumb = $state<boolean>(false);
+	activeProjectId = $state<string | null>(null);
 	pileOpen = $state<boolean>(false);
 	pileTab = $state<'pile' | 'composted'>('pile');
+	projectsOpen = $state<boolean>(false);
 	pickOneOpen = $state<boolean>(false);
+	pickOneInitialMode = $state<'any' | 'low' | 'shape'>('any');
 	receiptOpen = $state<boolean>(false);
 	settingsOpen = $state<boolean>(false);
 	freshSlatePromptOpen = $state<boolean>(false);
@@ -79,6 +87,22 @@ class EbbStore {
 	);
 
 	receiptScratchpad = $derived<string>(this.activeWorkspace?.receiptScratchpad ?? '');
+
+	workspaceProjects = $derived<Project[]>(
+		this.projects
+			.filter((p) => p.workspaceId === this.activeWorkspaceId)
+			.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+	);
+
+	activeWorkspaceProjects = $derived<Project[]>(
+		this.workspaceProjects.filter((p) => p.status === 'active')
+	);
+
+	activeProject = $derived<Project | null>(
+		this.activeProjectId
+			? (this.projects.find((p) => p.id === this.activeProjectId) ?? null)
+			: null
+	);
 
 	workspaceItems = $derived<Item[]>(
 		this.items.filter((i) => i.workspaceId === this.activeWorkspaceId)
@@ -109,12 +133,18 @@ class EbbStore {
 			: null
 	);
 
+	getProjectName(projectId: string | null): string | null {
+		if (!projectId) return null;
+		return this.projects.find((p) => p.id === projectId)?.name ?? null;
+	}
+
 	init(): () => void {
 		const loaded = loadState(new Date());
 		const currentNow = new Date();
 		this.now = currentNow;
 		this.workspaces = loaded.workspaces;
 		this.activeWorkspaceId = loaded.activeWorkspaceId;
+		this.projects = loaded.projects;
 		this.settings = loaded.settings;
 		this.theme = loaded.theme;
 
@@ -183,9 +213,10 @@ class EbbStore {
 	private persist() {
 		if (!this.hydrated || typeof window === 'undefined') return;
 		const snapshot: EbbState = {
-			version: 2,
+			version: 3,
 			workspaces: this.workspaces,
 			activeWorkspaceId: this.activeWorkspaceId,
+			projects: this.projects,
 			items: this.items,
 			settings: this.settings,
 			theme: this.theme
@@ -227,6 +258,7 @@ class EbbStore {
 
 		this.activeWorkspaceId = workspaceId;
 		this.activeNoteItemId = null;
+		this.activeProjectId = null;
 		this.pendingSwapItemId = null;
 		this.pickOneOpen = false;
 		this.receiptOpen = false;
@@ -252,7 +284,9 @@ class EbbStore {
 		this.workspaces = [...this.workspaces, newWs];
 		this.activeWorkspaceId = newWs.id;
 		this.activeNoteItemId = null;
+		this.activeProjectId = null;
 		this.pileOpen = false;
+		this.projectsOpen = false;
 		this.persist();
 		this.showToast(`Created ${trimmed} workspace`);
 		return newWs;
@@ -282,7 +316,10 @@ class EbbStore {
 		const remaining = this.workspaces.filter((w) => w.id !== workspaceId);
 		const fallbackId = remaining[0].id;
 
-		// Preserve any items by moving them safely to the fallback workspace's Pile
+		this.projects = this.projects.map((p) =>
+			p.workspaceId === workspaceId ? { ...p, workspaceId: fallbackId } : p
+		);
+
 		this.items = this.items.map((item) => {
 			if (item.workspaceId !== workspaceId) return item;
 			return {
@@ -298,6 +335,7 @@ class EbbStore {
 			this.activeWorkspaceId = fallbackId;
 		}
 		this.activeNoteItemId = null;
+		this.activeProjectId = null;
 		this.persist();
 		this.showToast(`Removed ${target.name} workspace`);
 	}
@@ -312,6 +350,7 @@ class EbbStore {
 			return {
 				...item,
 				workspaceId: targetWorkspaceId,
+				projectId: null, // Detach project from old workspace cleanly
 				status: item.status === 'active' ? 'pile' : item.status,
 				activeSlot: null,
 				lastTouchedAt: nowIso
@@ -325,6 +364,66 @@ class EbbStore {
 		this.showToast(`Moved to ${targetWs.name}`);
 	}
 
+	// --- Project Management ---
+
+	createProject(name: string): Project | null {
+		const trimmed = name.trim();
+		if (!trimmed) return null;
+		const nowIso = new Date().toISOString();
+		const newProject: Project = {
+			id: generateId(),
+			workspaceId: this.activeWorkspaceId,
+			name: trimmed,
+			status: 'active',
+			blockers: '',
+			notes: null,
+			includeInReceipt: Boolean(this.activeWorkspace?.enableReceipts),
+			createdAt: nowIso,
+			updatedAt: nowIso
+		};
+		this.projects = [...this.projects, newProject];
+		this.persist();
+		this.showToast(`Created project ${trimmed}`);
+		return newProject;
+	}
+
+	updateProject(
+		projectId: string,
+		patch: Partial<Pick<Project, 'name' | 'status' | 'blockers' | 'notes' | 'includeInReceipt'>>
+	) {
+		const nowIso = new Date().toISOString();
+		this.projects = this.projects.map((p) =>
+			p.id === projectId
+				? {
+						...p,
+						...patch,
+						updatedAt: nowIso
+					}
+				: p
+		);
+		this.persist();
+	}
+
+	setProjectStatus(projectId: string, status: ProjectStatus) {
+		this.updateProject(projectId, { status });
+	}
+
+	deleteProject(projectId: string) {
+		const target = this.projects.find((p) => p.id === projectId);
+		// Detach tasks cleanly without deleting them
+		this.items = this.items.map((item) =>
+			item.projectId === projectId ? { ...item, projectId: null } : item
+		);
+		this.projects = this.projects.filter((p) => p.id !== projectId);
+		if (this.activeProjectId === projectId) {
+			this.activeProjectId = null;
+		}
+		this.persist();
+		if (target) {
+			this.showToast(`Removed project ${target.name} (tasks kept)`);
+		}
+	}
+
 	// --- Core Item Actions ---
 
 	captureItem(opts: CaptureOptions): Item {
@@ -332,6 +431,7 @@ class EbbStore {
 		const newItem: Item = {
 			id: generateId(),
 			workspaceId: this.activeWorkspaceId,
+			projectId: opts.projectId ?? null,
 			text: opts.text.trim(),
 			kind: opts.kind,
 			status: 'pile',
@@ -355,6 +455,9 @@ class EbbStore {
 
 		if (newItem.kind === 'anchor') {
 			this.showToast(`Added to ${this.activeWorkspace.name} Hard Anchors`);
+		} else if (newItem.projectId) {
+			const pName = this.getProjectName(newItem.projectId);
+			this.showToast(`Added to ${pName ?? 'project'}`);
 		} else {
 			this.showToast(`Dropped into ${this.activeWorkspace.name} Pile`);
 		}
@@ -376,7 +479,6 @@ class EbbStore {
 			this.persist();
 			this.showToast(`Placed in Slot ${slot}`);
 		} else {
-			// Capacity enforcement: Active 3 in this workspace is full, prompt quick swap
 			this.pendingSwapItemId = itemId;
 		}
 	}
@@ -400,7 +502,7 @@ class EbbStore {
 				? {
 						...item,
 						status: 'done',
-						activeSlot: null, // Spatial constancy: leaves its slot open
+						activeSlot: null,
 						completedAt: nowIso,
 						lastTouchedAt: nowIso
 					}
@@ -519,6 +621,7 @@ class EbbStore {
 				| 'includeInReceipt'
 				| 'kind'
 				| 'deadlineAt'
+				| 'projectId'
 			>
 		>
 	) {
@@ -548,21 +651,51 @@ class EbbStore {
 
 	// --- Navigation ---
 
-	openNotes(itemId: string) {
+	openNotes(itemId: string, focusBreadcrumb = false) {
+		this.noteFocusBreadcrumb = focusBreadcrumb;
 		this.activeNoteItemId = itemId;
 	}
 
 	closeNotes() {
 		this.activeNoteItemId = null;
+		this.noteFocusBreadcrumb = false;
+	}
+
+	openPickOne(mode: 'any' | 'low' | 'shape' = 'any') {
+		this.pickOneInitialMode = mode;
+		this.pickOneOpen = true;
 	}
 
 	openPile(tab: 'pile' | 'composted' = 'pile') {
+		this.projectsOpen = false;
 		this.pileTab = tab;
 		this.pileOpen = true;
 	}
 
 	closePile() {
 		this.pileOpen = false;
+	}
+
+	openProjects() {
+		this.pileOpen = false;
+		this.projectsOpen = true;
+	}
+
+	closeProjects() {
+		this.projectsOpen = false;
+	}
+
+	goToActive3() {
+		this.pileOpen = false;
+		this.projectsOpen = false;
+	}
+
+	openProjectDetail(projectId: string) {
+		this.activeProjectId = projectId;
+	}
+
+	closeProjectDetail() {
+		this.activeProjectId = null;
 	}
 
 	// --- Guilt-Free Recovery (Fresh Slate — scoped to active workspace) ---
@@ -617,11 +750,13 @@ class EbbStore {
 		if (!q) return [];
 		return this.workspaceItems
 			.filter((item) => {
+				const projName = this.getProjectName(item.projectId) ?? '';
 				const haystack = [
 					item.text,
 					item.breadcrumb ?? '',
 					item.notes ?? '',
-					item.contextCue ?? ''
+					item.contextCue ?? '',
+					projName
 				]
 					.join(' ')
 					.toLowerCase();
@@ -637,9 +772,10 @@ class EbbStore {
 
 	getExportJson(): string {
 		const snapshot: EbbState = {
-			version: 2,
+			version: 3,
 			workspaces: this.workspaces,
 			activeWorkspaceId: this.activeWorkspaceId,
+			projects: this.projects,
 			items: this.items,
 			settings: this.settings,
 			theme: this.theme
@@ -649,9 +785,10 @@ class EbbStore {
 
 	getExportMarkdown(): string {
 		return exportStateAsMarkdown({
-			version: 2,
+			version: 3,
 			workspaces: this.workspaces,
 			activeWorkspaceId: this.activeWorkspaceId,
+			projects: this.projects,
 			items: this.items,
 			settings: this.settings,
 			theme: this.theme
@@ -665,10 +802,12 @@ class EbbStore {
 			const normalized = normalizeState(parsed, new Date());
 			this.workspaces = normalized.workspaces;
 			this.activeWorkspaceId = normalized.activeWorkspaceId;
+			this.projects = normalized.projects;
 			this.items = normalized.items;
 			this.settings = normalized.settings;
 			this.theme = normalized.theme;
 			this.activeNoteItemId = null;
+			this.activeProjectId = null;
 			this.applyThemeAttribute();
 			this.persist();
 			this.showToast('Backup restored');
@@ -682,9 +821,11 @@ class EbbStore {
 		const seed = createSeedState(new Date());
 		this.workspaces = seed.workspaces;
 		this.activeWorkspaceId = seed.activeWorkspaceId;
+		this.projects = seed.projects;
 		this.items = seed.items;
 		this.settings = seed.settings;
 		this.activeNoteItemId = null;
+		this.activeProjectId = null;
 		this.persist();
 		this.showToast('Sample Work & Personal tides loaded');
 	}
@@ -693,17 +834,15 @@ class EbbStore {
 		const empty = createEmptyState(new Date());
 		this.workspaces = empty.workspaces;
 		this.activeWorkspaceId = empty.activeWorkspaceId;
+		this.projects = empty.projects;
 		this.items = empty.items;
 		this.settings = empty.settings;
 		this.activeNoteItemId = null;
+		this.activeProjectId = null;
 		this.persist();
 		this.showToast('Cleared to open slates');
 	}
 
-	/**
-	 * Preview how the active workspace feels after being away (e.g. 8 days):
-	 * ages soft items in the active workspace and triggers Guilt-Free Recovery.
-	 */
 	previewAbsence(days: number) {
 		const shiftMs = days * 86400000;
 		const now = new Date();

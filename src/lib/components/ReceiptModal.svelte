@@ -1,26 +1,33 @@
 <script lang="ts">
-	import { X, Copy, Check, ReceiptText } from '@lucide/svelte';
+	import { X, Copy, Check, ReceiptText, AlertCircle, PenLine } from '@lucide/svelte';
 	import { ebb } from '../state/ebb.svelte';
 	import { buildReceiptData, formatReceiptMarkdown } from '../engine/receipts';
 	import InlineMarkdownEditor from './InlineMarkdownEditor.svelte';
 
 	let copied = $state(false);
-	let excludedIds = $state<Set<string>>(new Set());
-	let extraIncludedIds = $state<Set<string>>(new Set());
+	let excludedItemIds = $state<Set<string>>(new Set());
+	let extraIncludedItemIds = $state<Set<string>>(new Set());
+	let excludedProjectIds = $state<Set<string>>(new Set());
+	let editingBlockerProjectId = $state<string | null>(null);
 
 	const data = $derived(
-		buildReceiptData(ebb.workspaceItems, ebb.settings.receiptCadence, ebb.now)
+		buildReceiptData(
+			ebb.workspaceItems,
+			ebb.settings.receiptCadence,
+			ebb.now,
+			ebb.workspaceProjects
+		)
 	);
 
-	function isSelected(id: string, defaultInclude: boolean): boolean {
-		if (excludedIds.has(id)) return false;
-		if (extraIncludedIds.has(id)) return true;
+	function isItemSelected(id: string, defaultInclude: boolean): boolean {
+		if (excludedItemIds.has(id)) return false;
+		if (extraIncludedItemIds.has(id)) return true;
 		return defaultInclude;
 	}
 
 	function toggleItem(id: string, currentlySelected: boolean) {
-		const nextExcluded = new Set(excludedIds);
-		const nextExtra = new Set(extraIncludedIds);
+		const nextExcluded = new Set(excludedItemIds);
+		const nextExtra = new Set(extraIncludedItemIds);
 		if (currentlySelected) {
 			nextExcluded.add(id);
 			nextExtra.delete(id);
@@ -28,27 +35,63 @@
 			nextExcluded.delete(id);
 			nextExtra.add(id);
 		}
-		excludedIds = nextExcluded;
-		extraIncludedIds = nextExtra;
+		excludedItemIds = nextExcluded;
+		extraIncludedItemIds = nextExtra;
 	}
 
-	const selectedSet = $derived.by(() => {
+	function toggleProject(projectId: string) {
+		const next = new Set(excludedProjectIds);
+		if (next.has(projectId)) next.delete(projectId);
+		else next.add(projectId);
+		excludedProjectIds = next;
+	}
+
+	const selectedProjectSet = $derived.by(() => {
+		const set = new Set<string>();
+		for (const entry of data.projectEntries) {
+			if (!excludedProjectIds.has(entry.project.id)) {
+				set.add(entry.project.id);
+			}
+		}
+		return set;
+	});
+
+	const selectedItemSet = $derived.by(() => {
 		const set = new Set<string>();
 		for (const item of data.completed) {
-			if (isSelected(item.id, item.includeInReceipt || true)) {
+			if (isItemSelected(item.id, true)) {
 				set.add(item.id);
 			}
 		}
 		for (const item of data.inProgress) {
-			if (isSelected(item.id, Boolean(item.includeInReceipt || item.breadcrumb))) {
+			if (
+				isItemSelected(
+					item.id,
+					Boolean(item.includeInReceipt || item.breadcrumb || item.status === 'active')
+				)
+			) {
 				set.add(item.id);
 			}
 		}
 		return set;
 	});
 
+	function formatBlockerPreview(md: string): string {
+		return md
+			.trim()
+			.split('\n')
+			.map((l) => l.replace(/^[-*#>\s]+/, '').trim())
+			.filter(Boolean)
+			.join(' · ');
+	}
+
 	async function copyReceipt() {
-		const md = formatReceiptMarkdown(data, selectedSet, ebb.receiptScratchpad);
+		const md = formatReceiptMarkdown(
+			data,
+			selectedItemSet,
+			ebb.receiptScratchpad,
+			selectedProjectSet
+		);
 		try {
 			await navigator.clipboard.writeText(md);
 			copied = true;
@@ -118,40 +161,141 @@
 			</div>
 
 			<div class="receipt-body">
-				<div class="receipt-section">
-					<div class="section-label">Completed work</div>
-					{#if data.completed.length === 0}
-						<p class="empty-note">No completed items in this window yet.</p>
-					{:else}
-						<div class="check-list">
-							{#each data.completed.map((item) => ({ item, checked: selectedSet.has(item.id) })) as { item, checked } (item.id)}
-								<label class={['receipt-row', !checked && 'unchecked']}>
-									<input
-										type="checkbox"
-										{checked}
-										onchange={() => toggleItem(item.id, checked)}
-									/>
-									<div class="receipt-row-text">
-										<span class="row-title">{item.text}</span>
-										{#if item.breadcrumb}
-											<span class="row-crumb">{item.breadcrumb}</span>
-										{/if}
+				{#if data.projectEntries.length > 0}
+					<div class="receipt-section">
+						<div class="section-label">
+							Projects <span class="label-sub">· active projects appear automatically</span>
+						</div>
+
+						<div class="project-receipt-list">
+							{#each data.projectEntries.map((entry) => ({
+								entry,
+								included: selectedProjectSet.has(entry.project.id),
+								blockerSummary: formatBlockerPreview(entry.project.blockers)
+							})) as { entry, included, blockerSummary } (entry.project.id)}
+								<div class={['project-block', !included && 'unchecked']}>
+									<div class="project-block-head">
+										<label class="project-check-label">
+											<input
+												type="checkbox"
+												checked={included}
+												onchange={() => toggleProject(entry.project.id)}
+											/>
+											<span class="project-block-title">{entry.project.name}</span>
+										</label>
+
+										<button
+											type="button"
+											class="blocker-edit-btn"
+											onclick={() =>
+												(editingBlockerProjectId =
+													editingBlockerProjectId === entry.project.id ? null : entry.project.id)}
+										>
+											<PenLine size={12} />
+											<span>{blockerSummary ? 'Edit blockers' : 'Add blocker'}</span>
+										</button>
 									</div>
-								</label>
+
+									{#if !entry.hasProgress}
+										<div class="no-progress-line">No progress</div>
+									{:else}
+										<div class="project-items">
+											{#each entry.completed.map((item) => ({ item, checked: selectedItemSet.has(item.id) })) as { item, checked } (item.id)}
+												<label class={['mini-receipt-row', !checked && 'unchecked']}>
+													<input
+														type="checkbox"
+														{checked}
+														onchange={() => toggleItem(item.id, checked)}
+													/>
+													<span class="mini-badge done">Done</span>
+													<div class="receipt-row-text">
+														<span class="row-title">{item.text}</span>
+														{#if item.breadcrumb}
+															<span class="row-crumb">{item.breadcrumb}</span>
+														{/if}
+													</div>
+												</label>
+											{/each}
+
+											{#each entry.inProgress.map((item) => ({ item, checked: selectedItemSet.has(item.id) })) as { item, checked } (item.id)}
+												<label class={['mini-receipt-row', !checked && 'unchecked']}>
+													<input
+														type="checkbox"
+														{checked}
+														onchange={() => toggleItem(item.id, checked)}
+													/>
+													<span class="mini-badge active">In progress</span>
+													<div class="receipt-row-text">
+														<span class="row-title">{item.text}</span>
+														{#if item.breadcrumb}
+															<span class="row-crumb">↳ {item.breadcrumb}</span>
+														{/if}
+													</div>
+												</label>
+											{/each}
+										</div>
+									{/if}
+
+									{#if editingBlockerProjectId === entry.project.id}
+										<div class="inline-blocker-editor">
+											<InlineMarkdownEditor
+												itemKey={`receipt-blocker-${entry.project.id}`}
+												value={entry.project.blockers}
+												compact={true}
+												placeholder="What's blocking progress on this project?"
+												onchange={(md) => ebb.updateProject(entry.project.id, { blockers: md })}
+											/>
+										</div>
+									{:else if blockerSummary}
+										<div class="project-blocker-line">
+											<AlertCircle size={13} />
+											<span><strong>Blocked by:</strong> {blockerSummary}</span>
+										</div>
+									{/if}
+								</div>
 							{/each}
 						</div>
-					{/if}
-				</div>
+					</div>
+				{/if}
 
-				<div class="receipt-section">
-					<div class="section-label">In progress &amp; parked breadcrumbs</div>
-					{#if data.inProgress.length === 0}
-						<p class="empty-note">
-							Items tagged <code>@work</code> or carrying a 1-line breadcrumb appear here automatically.
-						</p>
-					{:else}
+				{#if data.unattachedCompleted.length > 0 || data.projectEntries.length === 0}
+					<div class="receipt-section">
+						<div class="section-label">
+							{data.projectEntries.length > 0 ? 'Other completed work' : 'Completed work'}
+						</div>
+						{#if data.unattachedCompleted.length === 0}
+							<p class="empty-note">No completed items in this window yet.</p>
+						{:else}
+							<div class="check-list">
+								{#each data.unattachedCompleted.map((item) => ({ item, checked: selectedItemSet.has(item.id) })) as { item, checked } (item.id)}
+									<label class={['receipt-row', !checked && 'unchecked']}>
+										<input
+											type="checkbox"
+											{checked}
+											onchange={() => toggleItem(item.id, checked)}
+										/>
+										<div class="receipt-row-text">
+											<span class="row-title">{item.text}</span>
+											{#if item.breadcrumb}
+												<span class="row-crumb">{item.breadcrumb}</span>
+											{/if}
+										</div>
+									</label>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/if}
+
+				{#if data.unattachedInProgress.length > 0}
+					<div class="receipt-section">
+						<div class="section-label">
+							{data.projectEntries.length > 0
+								? 'Other in progress & parked'
+								: 'In progress & parked breadcrumbs'}
+						</div>
 						<div class="check-list">
-							{#each data.inProgress.map((item) => ({ item, checked: selectedSet.has(item.id) })) as { item, checked } (item.id)}
+							{#each data.unattachedInProgress.map((item) => ({ item, checked: selectedItemSet.has(item.id) })) as { item, checked } (item.id)}
 								<label class={['receipt-row', !checked && 'unchecked']}>
 									<input
 										type="checkbox"
@@ -167,19 +311,19 @@
 								</label>
 							{/each}
 						</div>
-					{/if}
-				</div>
+					</div>
+				{/if}
 
 				<div class="receipt-section">
 					<div class="section-label">
-						Blockers &amp; context <span class="label-sub">· inline Markdown scratchpad</span>
+						General notes &amp; blockers <span class="label-sub">· inline Markdown scratchpad</span>
 					</div>
 					<div class="scratchpad-box">
 						<InlineMarkdownEditor
 							itemKey={`receipt-scratchpad-${ebb.activeWorkspaceId}`}
 							value={ebb.receiptScratchpad}
 							compact={true}
-							placeholder="Optional blockers, upcoming focus, or shoutouts…"
+							placeholder="Optional cross-cutting blockers, upcoming focus, or shoutouts…"
 							onchange={(md) => ebb.updateReceiptScratchpad(md)}
 						/>
 					</div>
@@ -187,7 +331,7 @@
 			</div>
 
 			<div class="receipt-footer">
-				<span class="privacy-cue">Private item notes are excluded automatically.</span>
+				<span class="privacy-cue">Private item &amp; project notes are excluded automatically.</span>
 				<button type="button" id="copy-receipt-btn" class="btn-primary" onclick={copyReceipt}>
 					{#if copied}
 						<Check size={15} />
@@ -216,7 +360,7 @@
 	}
 
 	.receipt-modal {
-		width: min(640px, 100%);
+		width: min(680px, 100%);
 		max-height: 88vh;
 		background: var(--bg-surface);
 		border: 1px solid var(--border-hairline);
@@ -309,7 +453,7 @@
 		padding: 18px 22px;
 		display: flex;
 		flex-direction: column;
-		gap: 18px;
+		gap: 20px;
 	}
 
 	.section-label {
@@ -318,13 +462,144 @@
 		text-transform: uppercase;
 		letter-spacing: 0.055em;
 		color: var(--ink-muted);
-		margin-bottom: 8px;
+		margin-bottom: 9px;
 	}
 
 	.label-sub {
 		font-weight: 400;
 		text-transform: none;
 		letter-spacing: 0;
+	}
+
+	.project-receipt-list {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.project-block {
+		padding: 12px 14px;
+		border-radius: var(--radius-lg);
+		background: var(--bg-canvas);
+		border: 1px solid var(--border-hairline);
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		transition: opacity 150ms ease;
+	}
+
+	.project-block.unchecked {
+		opacity: 0.5;
+	}
+
+	.project-block-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+	}
+
+	.project-check-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		cursor: pointer;
+	}
+
+	.project-check-label input[type='checkbox'] {
+		accent-color: var(--accent);
+	}
+
+	.project-block-title {
+		font-family: var(--font-serif);
+		font-size: 1.08rem;
+		font-weight: 500;
+		color: var(--ink-primary);
+	}
+
+	.blocker-edit-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		padding: 3px 8px;
+		border-radius: var(--radius-sm);
+		font-size: 0.74rem;
+		color: var(--ink-muted);
+	}
+
+	.blocker-edit-btn:hover {
+		background: var(--bg-recessed);
+		color: var(--ink-primary);
+	}
+
+	.no-progress-line {
+		font-size: 0.83rem;
+		font-style: italic;
+		color: var(--ink-muted);
+		padding-left: 22px;
+	}
+
+	.project-items {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		padding-left: 16px;
+	}
+
+	.mini-receipt-row {
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+		cursor: pointer;
+	}
+
+	.mini-receipt-row.unchecked {
+		opacity: 0.45;
+	}
+
+	.mini-receipt-row input[type='checkbox'] {
+		margin-top: 3px;
+		accent-color: var(--accent);
+	}
+
+	.mini-badge {
+		font-family: var(--font-mono);
+		font-size: 0.67rem;
+		padding: 1px 6px;
+		border-radius: 999px;
+		margin-top: 2px;
+		flex-shrink: 0;
+	}
+
+	.mini-badge.done {
+		background: var(--sage-pill);
+		color: var(--sage-ink);
+	}
+
+	.mini-badge.active {
+		background: var(--accent-tint);
+		color: var(--accent);
+	}
+
+	.project-blocker-line {
+		display: flex;
+		align-items: flex-start;
+		gap: 7px;
+		margin-top: 2px;
+		padding: 7px 10px;
+		border-radius: var(--radius-sm);
+		background: var(--anchor-surface);
+		border: 1px solid var(--anchor-border);
+		color: var(--anchor-ink);
+		font-size: 0.81rem;
+		line-height: 1.45;
+	}
+
+	.inline-blocker-editor {
+		padding: 8px 10px;
+		border-radius: var(--radius-sm);
+		background: var(--anchor-surface);
+		border: 1px solid var(--anchor-border);
 	}
 
 	.check-list {
@@ -362,13 +637,13 @@
 	}
 
 	.row-title {
-		font-size: 0.9rem;
+		font-size: 0.88rem;
 		font-weight: 500;
 		color: var(--ink-primary);
 	}
 
 	.row-crumb {
-		font-size: 0.8rem;
+		font-size: 0.79rem;
 		color: var(--ink-secondary);
 	}
 
@@ -379,14 +654,6 @@
 		padding: 10px 12px;
 		border-radius: var(--radius-md);
 		background: var(--bg-canvas);
-	}
-
-	.empty-note code {
-		font-family: var(--font-mono);
-		font-size: 0.78rem;
-		padding: 1px 4px;
-		border-radius: 4px;
-		background: var(--bg-recessed);
 	}
 
 	.scratchpad-box {

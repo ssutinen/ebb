@@ -1,7 +1,7 @@
-import type { EbbState, Item, Workspace } from '../types';
+import type { EbbState, Item, Project, Workspace } from '../types';
 
 export const STORAGE_KEY = 'ebb.local.state.v1';
-const CURRENT_VERSION = 2;
+const CURRENT_VERSION = 3;
 
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -40,17 +40,71 @@ export function createDefaultWorkspaces(now: Date = new Date()): Workspace[] {
 
 /**
  * Curated, calm starter state split cleanly into separate Work and Personal
- * workspaces so neither tide pollutes the other.
+ * workspaces, with lightweight Projects that automatically report into Receipts
+ * (including a quiet "No progress" + blockers example).
  */
 export function createSeedState(now: Date = new Date()): EbbState {
   const nowIso = now.toISOString();
   const workspaces = createDefaultWorkspaces(now);
+
+  const projSyncId = 'proj-local-sync';
+  const projPlatformId = 'proj-q1-platform';
+  const projObservabilityId = 'proj-observability';
+  const projHomeId = 'proj-home-refresh';
+
+  const projects: Project[] = [
+    {
+      id: projSyncId,
+      workspaceId: 'work',
+      name: 'Local-First Sync',
+      status: 'active',
+      blockers: '- Waiting on security review sign-off for client-side encryption key rotation',
+      notes: 'Goal: ship offline-first sync beta with zero server setup friction.',
+      includeInReceipt: true,
+      createdAt: daysAgo(now, 14),
+      updatedAt: hoursFromNow(now, -2)
+    },
+    {
+      id: projPlatformId,
+      workspaceId: 'work',
+      name: 'Q1 Platform Architecture',
+      status: 'active',
+      blockers: '',
+      notes: 'Read-path migration brief and billing worker cleanup.',
+      includeInReceipt: true,
+      createdAt: daysAgo(now, 10),
+      updatedAt: hoursFromNow(now, -1)
+    },
+    {
+      id: projObservabilityId,
+      workspaceId: 'work',
+      name: 'Observability Refresh',
+      status: 'active',
+      blockers: '- Blocked on staging cluster quota increase from Infra team',
+      notes: 'OpenTelemetry collector rollout once quota clears.',
+      includeInReceipt: true,
+      createdAt: daysAgo(now, 9),
+      updatedAt: daysAgo(now, 4)
+    },
+    {
+      id: projHomeId,
+      workspaceId: 'personal',
+      name: 'Kitchen & Desk Setup',
+      status: 'active',
+      blockers: '',
+      notes: 'Small quality-of-life home upgrades when time allows.',
+      includeInReceipt: false,
+      createdAt: daysAgo(now, 12),
+      updatedAt: daysAgo(now, 2)
+    }
+  ];
 
   const items: Item[] = [
     // --- WORK WORKSPACE ---
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: projPlatformId,
       text: 'Submit Q1 platform architecture brief',
       kind: 'anchor',
       status: 'pile',
@@ -71,6 +125,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: projSyncId,
       text: 'Refine onboarding copy for local-first sync',
       kind: 'soft',
       status: 'active',
@@ -91,6 +146,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: projSyncId,
       text: 'Review design tokens PR with Sam',
       kind: 'soft',
       status: 'active',
@@ -111,6 +167,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: projPlatformId,
       text: 'Clean up stale feature flags in billing worker',
       kind: 'soft',
       status: 'done',
@@ -130,6 +187,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: projPlatformId,
       text: 'Trim flaky timeout assertions in CI smoke suite',
       kind: 'soft',
       status: 'pile',
@@ -149,6 +207,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: projSyncId,
       text: 'Audit accessibility contrast in dark palette tokens',
       kind: 'soft',
       status: 'pile',
@@ -163,11 +222,12 @@ export function createSeedState(now: Date = new Date()): EbbState {
       lastTouchedAt: daysAgo(now, 4.5),
       completedAt: null,
       compostedAt: null,
-      bounceCount: 1
+      bounceCount: 2
     },
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: null,
       text: 'Sketch lightweight webhook replay CLI helper',
       kind: 'soft',
       status: 'pile',
@@ -187,6 +247,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: null,
       text: 'Benchmark alternative Markdown parsers for bundle size',
       kind: 'soft',
       status: 'pile',
@@ -206,6 +267,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'work',
+      projectId: projPlatformId,
       text: 'Draft exploratory RFC for multi-region read replicas',
       kind: 'soft',
       status: 'composted',
@@ -227,6 +289,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'personal',
+      projectId: null,
       text: 'Pick up prescription before pharmacy closes',
       kind: 'anchor',
       status: 'pile',
@@ -246,6 +309,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'personal',
+      projectId: null,
       text: 'Reply to Sam about Friday coffee & weekend hike',
       kind: 'soft',
       status: 'active',
@@ -266,6 +330,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'personal',
+      projectId: projHomeId,
       text: 'Order replacement filter cartridges for espresso machine',
       kind: 'soft',
       status: 'pile',
@@ -285,6 +350,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'personal',
+      projectId: null,
       text: 'Sort camera roll highlights from autumn coast trip',
       kind: 'soft',
       status: 'pile',
@@ -304,6 +370,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'personal',
+      projectId: projHomeId,
       text: 'Research ergonomic split keyboards for travel bag',
       kind: 'soft',
       status: 'pile',
@@ -323,6 +390,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     {
       id: generateId(),
       workspaceId: 'personal',
+      projectId: null,
       text: 'Experiment with homemade sourdough focaccia recipe',
       kind: 'soft',
       status: 'composted',
@@ -345,6 +413,7 @@ export function createSeedState(now: Date = new Date()): EbbState {
     version: CURRENT_VERSION,
     workspaces,
     activeWorkspaceId: 'work',
+    projects,
     items,
     settings: {
       decayDays: 10,
@@ -361,6 +430,7 @@ export function createEmptyState(now: Date = new Date()): EbbState {
     version: CURRENT_VERSION,
     workspaces: createDefaultWorkspaces(now),
     activeWorkspaceId: 'work',
+    projects: [],
     items: [],
     settings: {
       decayDays: 10,
@@ -372,9 +442,12 @@ export function createEmptyState(now: Date = new Date()): EbbState {
   };
 }
 
-interface LegacyStateV1 {
+interface LegacyState {
   version?: number;
-  items?: Array<Omit<Item, 'workspaceId'> & { workspaceId?: string }>;
+  items?: Array<
+    Omit<Item, 'workspaceId' | 'projectId'> & { workspaceId?: string; projectId?: string | null }
+  >;
+  projects?: Partial<Project>[];
   settings?: Partial<EbbState['settings']>;
   receiptScratchpad?: string;
   workspaces?: Workspace[];
@@ -382,7 +455,7 @@ interface LegacyStateV1 {
   theme?: 'light' | 'dark' | 'system';
 }
 
-export function normalizeState(parsed: LegacyStateV1, now: Date = new Date()): EbbState {
+export function normalizeState(parsed: LegacyState, now: Date = new Date()): EbbState {
   const nowIso = now.toISOString();
   const baseSettings = {
     decayDays: Math.min(14, Math.max(7, Number(parsed.settings?.decayDays ?? 10))),
@@ -402,7 +475,6 @@ export function normalizeState(parsed: LegacyStateV1, now: Date = new Date()): E
       receiptScratchpad: typeof ws.receiptScratchpad === 'string' ? ws.receiptScratchpad : ''
     }));
   } else {
-    // Migrate v1 state cleanly into separate Work and Personal workspaces
     workspaces = createDefaultWorkspaces(now).map((ws) => ({
       ...ws,
       lastActiveSessionAt: baseSettings.lastActiveSessionAt,
@@ -413,26 +485,55 @@ export function normalizeState(parsed: LegacyStateV1, now: Date = new Date()): E
     }));
   }
 
-  const validIds = new Set(workspaces.map((w) => w.id));
+  const validWsIds = new Set(workspaces.map((w) => w.id));
   const fallbackWorkspaceId = workspaces[0].id;
   const activeWorkspaceId =
-    parsed.activeWorkspaceId && validIds.has(parsed.activeWorkspaceId)
+    parsed.activeWorkspaceId && validWsIds.has(parsed.activeWorkspaceId)
       ? parsed.activeWorkspaceId
       : fallbackWorkspaceId;
 
+  const projects: Project[] = Array.isArray(parsed.projects)
+    ? parsed.projects
+        .filter((p): p is Partial<Project> & { name: string } => Boolean(p && p.name?.trim()))
+        .map((p) => {
+          const wsId = p.workspaceId && validWsIds.has(p.workspaceId) ? p.workspaceId : fallbackWorkspaceId;
+          const ws = workspaces.find((w) => w.id === wsId);
+          return {
+            id: p.id || generateId(),
+            workspaceId: wsId,
+            name: p.name.trim(),
+            status: p.status === 'paused' || p.status === 'done' ? p.status : 'active',
+            blockers: typeof p.blockers === 'string' ? p.blockers : '',
+            notes: typeof p.notes === 'string' && p.notes.trim() ? p.notes : null,
+            includeInReceipt:
+              typeof p.includeInReceipt === 'boolean'
+                ? p.includeInReceipt
+                : Boolean(ws?.enableReceipts),
+            createdAt: p.createdAt || nowIso,
+            updatedAt: p.updatedAt || nowIso
+          };
+        })
+    : [];
+
+  const projectWorkspaceMap = new Map(projects.map((p) => [p.id, p.workspaceId]));
+
   const items: Item[] = (parsed.items ?? []).map((rawItem) => {
     let wsId = rawItem.workspaceId;
-    if (!wsId || !validIds.has(wsId)) {
-      // During v1 migration, route receipt-tagged items to Work and others to Personal if available
-      if (validIds.has('work') && validIds.has('personal')) {
+    if (!wsId || !validWsIds.has(wsId)) {
+      if (validWsIds.has('work') && validWsIds.has('personal')) {
         wsId = rawItem.includeInReceipt || rawItem.kind === 'anchor' ? 'work' : 'personal';
       } else {
         wsId = fallbackWorkspaceId;
       }
     }
+    const projId =
+      rawItem.projectId && projectWorkspaceMap.get(rawItem.projectId) === wsId
+        ? rawItem.projectId
+        : null;
     return {
       ...rawItem,
-      workspaceId: wsId
+      workspaceId: wsId,
+      projectId: projId
     } as Item;
   });
 
@@ -440,6 +541,7 @@ export function normalizeState(parsed: LegacyStateV1, now: Date = new Date()): E
     version: CURRENT_VERSION,
     workspaces,
     activeWorkspaceId,
+    projects,
     items,
     settings: baseSettings,
     theme: parsed.theme === 'dark' || parsed.theme === 'system' ? parsed.theme : 'light'
@@ -452,7 +554,7 @@ export function loadState(now: Date = new Date()): EbbState {
     if (!raw) {
       return createSeedState(now);
     }
-    const parsed = JSON.parse(raw) as LegacyStateV1;
+    const parsed = JSON.parse(raw) as LegacyState;
     if (!parsed || !Array.isArray(parsed.items)) {
       return createSeedState(now);
     }
@@ -475,6 +577,8 @@ export function exportStateAsMarkdown(state: EbbState): string {
   lines.push(`# Ebb Export — ${new Date().toLocaleDateString()}`);
   lines.push('');
 
+  const projectNames = new Map(state.projects.map((p) => [p.id, p.name]));
+
   const sections: { title: string; filter: (i: Item) => boolean }[] = [
     { title: 'Active 3', filter: (i) => i.status === 'active' },
     { title: 'Hard Anchors', filter: (i) => i.kind === 'anchor' && i.status === 'pile' },
@@ -484,11 +588,24 @@ export function exportStateAsMarkdown(state: EbbState): string {
   ];
 
   for (const ws of state.workspaces) {
+    const wsProjects = state.projects.filter((p) => p.workspaceId === ws.id);
     const wsItems = state.items.filter((i) => i.workspaceId === ws.id);
-    if (wsItems.length === 0) continue;
+    if (wsProjects.length === 0 && wsItems.length === 0) continue;
 
     lines.push(`## ${ws.name}`);
     lines.push('');
+
+    if (wsProjects.length > 0) {
+      lines.push('### Projects');
+      lines.push('');
+      for (const proj of wsProjects) {
+        lines.push(`- **${proj.name}** (${proj.status})`);
+        if (proj.blockers.trim()) {
+          lines.push(`  - *Blockers:* ${proj.blockers.trim().replace(/\n+/g, '; ')}`);
+        }
+      }
+      lines.push('');
+    }
 
     for (const section of sections) {
       const matching = wsItems.filter(section.filter);
@@ -497,10 +614,13 @@ export function exportStateAsMarkdown(state: EbbState): string {
       lines.push('');
       for (const item of matching) {
         const prefix = item.status === 'done' ? '- [x] ' : '- [ ] ';
+        const projTag = item.projectId && projectNames.get(item.projectId)
+          ? ` [${projectNames.get(item.projectId)}]`
+          : '';
         const deadline = item.deadlineAt
           ? ` (due ${new Date(item.deadlineAt).toLocaleString()})`
           : '';
-        lines.push(`${prefix}**${item.text}**${deadline}`);
+        lines.push(`${prefix}**${item.text}**${projTag}${deadline}`);
         if (item.breadcrumb) {
           lines.push(`  - *Breadcrumb:* ${item.breadcrumb}`);
         }

@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Layers, ReceiptText, SlidersHorizontal, Moon, Sun, Waves } from '@lucide/svelte';
+	import {
+		Layers,
+		ReceiptText,
+		SlidersHorizontal,
+		Moon,
+		Sun,
+		Waves,
+		Briefcase
+	} from '@lucide/svelte';
 	import { ebb } from '../lib/state/ebb.svelte';
 	import CaptureBar from '#lib/components/CaptureBar.svelte';
 	import AnchorsStrip from '#lib/components/AnchorsStrip.svelte';
@@ -8,6 +16,8 @@
 	import DoneTodayFooter from '#lib/components/DoneTodayFooter.svelte';
 	import NoteDrawer from '#lib/components/NoteDrawer.svelte';
 	import PileDrawer from '#lib/components/PileDrawer.svelte';
+	import ProjectsView from '#lib/components/ProjectsView.svelte';
+	import ProjectWorkspace from '#lib/components/ProjectWorkspace.svelte';
 	import PickOneModal from '#lib/components/PickOneModal.svelte';
 	import SwapSlotModal from '#lib/components/SwapSlotModal.svelte';
 	import ReceiptModal from '#lib/components/ReceiptModal.svelte';
@@ -66,6 +76,8 @@
 					ebb.cancelSwap();
 				} else if (ebb.activeNoteItemId) {
 					ebb.closeNotes();
+				} else if (ebb.activeProjectId) {
+					ebb.closeProjectDetail();
 				} else if (ebb.pickOneOpen) {
 					ebb.pickOneOpen = false;
 				} else if (ebb.receiptOpen) {
@@ -74,6 +86,8 @@
 					ebb.settingsOpen = false;
 				} else if (ebb.pileOpen) {
 					ebb.closePile();
+				} else if (ebb.projectsOpen) {
+					ebb.closeProjects();
 				}
 			}
 		}
@@ -93,7 +107,7 @@
 				type="button"
 				class="brand-home-btn"
 				title="Return to Active 3"
-				onclick={() => ebb.closePile()}
+				onclick={() => ebb.goToActive3()}
 			>
 				<span class="brand-mark" aria-hidden="true">
 					<Waves size={17} />
@@ -132,6 +146,20 @@
 				<span>The Pile</span>
 				{#if ebb.pileItems.length > 0}
 					<span class="quiet-count">{ebb.pileItems.length}</span>
+				{/if}
+			</button>
+
+			<button
+				type="button"
+				id="open-projects-btn"
+				class={['nav-btn', ebb.projectsOpen && 'nav-active']}
+				aria-pressed={ebb.projectsOpen}
+				onclick={() => (ebb.projectsOpen ? ebb.closeProjects() : ebb.openProjects())}
+			>
+				<Briefcase size={15} />
+				<span>Projects</span>
+				{#if ebb.activeWorkspaceProjects.length > 0}
+					<span class="quiet-count">{ebb.activeWorkspaceProjects.length}</span>
 				{/if}
 			</button>
 
@@ -182,6 +210,8 @@
 	<main class="ebb-main">
 		{#if ebb.pileOpen}
 			<PileDrawer />
+		{:else if ebb.projectsOpen}
+			<ProjectsView />
 		{:else}
 			<AnchorsStrip />
 			<ActiveSlots />
@@ -189,7 +219,8 @@
 		{/if}
 	</main>
 
-	<!-- Distraction-free Task Workspace & Calm Modals -->
+	<!-- Distraction-free Task & Project Workspaces + Calm Modals -->
+	<ProjectWorkspace />
 	<NoteDrawer />
 	<PickOneModal />
 	<SwapSlotModal />

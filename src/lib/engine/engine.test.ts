@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Item, UserSettings } from '../types';
+import type { Item, Project, UserSettings } from '../types';
 import { parseCaptureInput } from './parser';
 import {
 	applyFreshSlate,
@@ -8,7 +8,13 @@ import {
 	shouldTriggerFreshSlate,
 	sweepCompost
 } from './decay';
-import { getActiveSlots, pickOneFromPile, promoteToSlot } from './slots';
+import {
+	getActiveSlots,
+	isThinItem,
+	needsShaping,
+	pickOneFromPile,
+	promoteToSlot
+} from './slots';
 import { editorJsonToMarkdown, markdownToEditorHtml } from './markdown';
 import { buildReceiptData, formatReceiptMarkdown } from './receipts';
 import { normalizeState } from './storage';
@@ -19,6 +25,7 @@ function makeItem(overrides: Partial<Item> = {}): Item {
 	return {
 		id: 'item-1',
 		workspaceId: 'work',
+		projectId: null,
 		text: 'Test task',
 		kind: 'soft',
 		status: 'pile',
@@ -332,4 +339,117 @@ describe('Multi-Workspace Isolation & Migration', () => {
 		);
 	});
 });
+
+describe('Needs Shaping (Incremental Refinement)', () => {
+	it('identifies bare quick-captures that have bounced or aged without details', () => {
+		const freshThin = makeItem({ id: 'fresh-thin', bounceCount: 0 });
+		const bouncedThin = makeItem({ id: 'bounced-thin', bounceCount: 2 });
+		const shapedBounced = makeItem({
+			id: 'shaped',
+			bounceCount: 3,
+			breadcrumb: 'Start by checking staging logs'
+		});
+		const agingThin = makeItem({
+			id: 'aging-thin',
+			lastTouchedAt: new Date(NOW.getTime() - 5 * 86400000).toISOString()
+		});
+
+		expect(isThinItem(freshThin)).toBe(true);
+		expect(isThinItem(shapedBounced)).toBe(false);
+		expect(needsShaping(freshThin, DEFAULT_SETTINGS, NOW)).toBe(false);
+		expect(needsShaping(bouncedThin, DEFAULT_SETTINGS, NOW)).toBe(true);
+		expect(needsShaping(shapedBounced, DEFAULT_SETTINGS, NOW)).toBe(false);
+		expect(needsShaping(agingThin, DEFAULT_SETTINGS, NOW)).toBe(true);
+	});
+
+	it('prioritizes highest-friction bare captures first in shape mode', () => {
+		const items = [
+			makeItem({ id: 'has-notes', notes: 'Already fleshed out', bounceCount: 4 }),
+			makeItem({ id: 'fresh-bare', bounceCount: 0 }),
+			makeItem({ id: 'bounced-bare', bounceCount: 3 })
+		];
+
+		const pick = pickOneFromPile(
+			items,
+			DEFAULT_SETTINGS,
+			{ mode: 'shape', passedIds: [] },
+			NOW
+		);
+		expect(pick.poolCount).toBe(2);
+		expect(pick.item?.id).toBe('bounced-bare');
+	});
+});
+
+describe('Projects & Automatic Receipt Reporting', () => {
+	it('automatically includes active projects in receipts even with No progress, alongside blockers', () => {
+		const projects: Project[] = [
+			{
+				id: 'p-active',
+				workspaceId: 'work',
+				name: 'Local-First Sync',
+				status: 'active',
+				blockers: '- Waiting on security review',
+				notes: 'PRIVATE PROJECT NOTES',
+				includeInReceipt: true,
+				createdAt: NOW.toISOString(),
+				updatedAt: NOW.toISOString()
+			},
+			{
+				id: 'p-stalled',
+				workspaceId: 'work',
+				name: 'Observability Refresh',
+				status: 'active',
+				blockers: '- Blocked on cluster quota',
+				notes: null,
+				includeInReceipt: true,
+				createdAt: NOW.toISOString(),
+				updatedAt: NOW.toISOString()
+			},
+			{
+				id: 'p-paused',
+				workspaceId: 'work',
+				name: 'Archived Exploration',
+				status: 'paused',
+				blockers: '',
+				notes: null,
+				includeInReceipt: true,
+				createdAt: NOW.toISOString(),
+				updatedAt: NOW.toISOString()
+			}
+		];
+
+		const items = [
+			makeItem({
+				id: 'i-done',
+				projectId: 'p-active',
+				text: 'Shipped local encryption prototype',
+				status: 'done',
+				completedAt: new Date(NOW.getTime() - 86400000).toISOString()
+			})
+		];
+
+		const data = buildReceiptData(items, 'weekly', NOW, projects);
+		expect(data.projectEntries.map((e) => e.project.id)).toEqual(['p-active', 'p-stalled']);
+		expect(data.projectEntries[0].hasProgress).toBe(true);
+		expect(data.projectEntries[1].hasProgress).toBe(false);
+
+		const md = formatReceiptMarkdown(
+			data,
+			new Set(['i-done']),
+			'',
+			new Set(['p-active', 'p-stalled'])
+		);
+
+		expect(md).toContain('**Local-First Sync**');
+		expect(md).toContain('Completed: Shipped local encryption prototype');
+		expect(md).toContain('**Blocked by:** Waiting on security review');
+		expect(md).toContain('**Observability Refresh**');
+		expect(md).toContain('- No progress');
+		expect(md).toContain('**Blocked by:** Blocked on cluster quota');
+		expect(md).not.toContain('Archived Exploration');
+		expect(md).not.toContain('PRIVATE PROJECT NOTES');
+	});
+});
+
+
 

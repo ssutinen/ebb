@@ -6,25 +6,52 @@
 		Wind,
 		BatteryLow,
 		FileText,
-		Sparkles
+		Sparkles,
+		PenLine
 	} from '@lucide/svelte';
 	import { ebb } from '../state/ebb.svelte';
-	import { pickOneFromPile } from '../engine/slots';
+	import {
+		isThinItem,
+		needsShaping,
+		pickOneFromPile,
+		type PickOneFilterMode
+	} from '../engine/slots';
 
-	let lowBatteryOnly = $state(false);
+	let mode = $state<PickOneFilterMode>('any');
 	let passedIds = $state<string[]>([]);
+
+	$effect(() => {
+		if (ebb.pickOneOpen) {
+			mode = ebb.pickOneInitialMode;
+			passedIds = [];
+		}
+	});
+
+	const roughCount = $derived(
+		ebb.pileItems.filter((i) => isThinItem(i)).length
+	);
 
 	const selection = $derived(
 		pickOneFromPile(
 			ebb.workspaceItems,
 			ebb.settings,
-			{ lowBatteryOnly, passedIds },
+			{ mode, passedIds },
 			ebb.now
 		)
 	);
 
+	const itemNeedsShaping = $derived(
+		selection.item ? needsShaping(selection.item, ebb.settings, ebb.now) : false
+	);
+
 	function close() {
 		ebb.pickOneOpen = false;
+		ebb.pickOneInitialMode = 'any';
+		passedIds = [];
+	}
+
+	function setMode(next: PickOneFilterMode) {
+		mode = next;
 		passedIds = [];
 	}
 
@@ -43,6 +70,13 @@
 		const id = selection.item.id;
 		close();
 		ebb.requestPromoteToActive(id);
+	}
+
+	function handleShape() {
+		if (!selection.item) return;
+		const id = selection.item.id;
+		close();
+		ebb.openNotes(id, true);
 	}
 
 	function handleLetGo() {
@@ -68,43 +102,57 @@
 		>
 			<div class="pick-head">
 				<div class="pick-title-wrap">
-					<h2>Just hand me one</h2>
-					<span class="pick-sub">One option at a time — skip browsing the backlog</span>
+					<h2>{mode === 'shape' ? 'Shape a rough capture' : 'Just hand me one'}</h2>
+					<span class="pick-sub">
+						{#if mode === 'shape'}
+							Spend 2 minutes clarifying a bare capture — you don't have to finish it now
+						{:else}
+							One option at a time — skip browsing the backlog
+						{/if}
+					</span>
 				</div>
 				<button type="button" class="icon-close" aria-label="Close" onclick={close}>
 					<X size={18} />
 				</button>
 			</div>
 
-			<div class="filter-bar" role="group" aria-label="Energy filter">
+			<div class="filter-bar" role="group" aria-label="Picker mode">
 				<button
 					type="button"
 					id="filter-any"
-					class={['filter-pill', !lowBatteryOnly && 'active']}
-					onclick={() => {
-						lowBatteryOnly = false;
-						passedIds = [];
-					}}
+					class={['filter-pill', mode === 'any' && 'active']}
+					onclick={() => setMode('any')}
 				>
 					<Sparkles size={13} />
 					<span>Any energy</span>
 				</button>
+
 				<button
 					type="button"
 					id="filter-low-battery"
-					class={['filter-pill', lowBatteryOnly && 'active']}
-					onclick={() => {
-						lowBatteryOnly = true;
-						passedIds = [];
-					}}
+					class={['filter-pill', mode === 'low' && 'active']}
+					onclick={() => setMode('low')}
 				>
 					<BatteryLow size={14} />
 					<span>Low Battery</span>
 				</button>
+
+				<button
+					type="button"
+					id="filter-needs-shaping"
+					class={['filter-pill', mode === 'shape' && 'active']}
+					onclick={() => setMode('shape')}
+				>
+					<PenLine size={13} />
+					<span>Needs shaping</span>
+					{#if roughCount > 0}
+						<span class="pill-count">{roughCount}</span>
+					{/if}
+				</button>
 			</div>
 
 			{#if selection.item}
-				<div class="candidate-card">
+				<div class={['candidate-card', (mode === 'shape' || itemNeedsShaping) && 'shaping-card']}>
 					<div class="candidate-meta">
 						{#if selection.item.energy === 'low'}
 							<span class="chip chip-low">Low Battery</span>
@@ -135,13 +183,63 @@
 					{#if selection.item.breadcrumb}
 						<p class="candidate-crumb">↳ {selection.item.breadcrumb}</p>
 					{/if}
+
+					{#if mode === 'shape'}
+						<p class="shape-prompt">
+							{#if selection.item.bounceCount >= 2}
+								Stepped past {selection.item.bounceCount}× with no details yet — drop a rough first
+								step, link, or a few bullets to make it easier to start later.
+							{:else}
+								Bare capture — jot a 1-line first step or a couple rough notes so it's ready when
+								you have time.
+							{/if}
+						</p>
+					{:else if itemNeedsShaping}
+						<p class="shape-prompt">
+							{#if selection.item.bounceCount >= 2}
+								You've stepped past this {selection.item.bounceCount}× — does it need a smaller
+								first step in the breadcrumb, or is it safe to let go?
+							{:else}
+								Still a rough capture with no notes — spending 2 minutes shaping it often unlocks it.
+							{/if}
+						</p>
+					{/if}
 				</div>
 
 				<div class="pick-actions">
-					<button type="button" id="pick-pull-btn" class="btn-primary pull-btn" onclick={handlePull}>
-						<ArrowUpRight size={15} />
-						<span>Pull into Active</span>
-					</button>
+					{#if mode === 'shape'}
+						<button
+							type="button"
+							id="pick-shape-btn"
+							class="btn-primary pull-btn"
+							onclick={handleShape}
+						>
+							<PenLine size={15} />
+							<span>Shape in Workspace</span>
+						</button>
+
+						<button type="button" id="pick-pull-btn" class="btn-subtle" onclick={handlePull}>
+							<ArrowUpRight size={14} />
+							<span>Active</span>
+						</button>
+					{:else}
+						<button
+							type="button"
+							id="pick-pull-btn"
+							class="btn-primary pull-btn"
+							onclick={handlePull}
+						>
+							<ArrowUpRight size={15} />
+							<span>Pull into Active</span>
+						</button>
+
+						{#if itemNeedsShaping}
+							<button type="button" id="pick-shape-btn" class="btn-subtle" onclick={handleShape}>
+								<PenLine size={14} />
+								<span>Shape</span>
+							</button>
+						{/if}
+					{/if}
 
 					<button type="button" id="pick-pass-btn" class="btn-subtle" onclick={handlePass}>
 						<SkipForward size={14} />
@@ -157,12 +255,22 @@
 				<div class="pick-foot">
 					<span>
 						{selection.poolCount} {selection.poolCount === 1 ? 'item' : 'items'} in
-						{lowBatteryOnly ? ' Low Battery ' : ' '}pool
+						{#if mode === 'low'}
+							Low Battery
+						{:else if mode === 'shape'}
+							Needs shaping
+						{:else}
+							{ebb.activeWorkspace.name}
+						{/if}
+						pool
 					</span>
 				</div>
 			{:else}
 				<div class="empty-pick">
-					{#if lowBatteryOnly}
+					{#if mode === 'shape'}
+						<p>Everything in The Pile is already shaped.</p>
+						<span>Every waiting item has notes or a breadcrumb — nothing rough left to clarify.</span>
+					{:else if mode === 'low'}
 						<p>No Low Battery items waiting in The Pile.</p>
 						<span>
 							Try switching to <strong>Any energy</strong>, or tag future easy tasks with
@@ -192,7 +300,7 @@
 	}
 
 	.pick-modal {
-		width: min(500px, 100%);
+		width: min(540px, 100%);
 		background: var(--bg-surface);
 		border: 1px solid var(--border-hairline);
 		border-radius: var(--radius-xl);
@@ -241,6 +349,8 @@
 
 	.filter-bar {
 		display: inline-flex;
+		flex-wrap: wrap;
+		gap: 2px;
 		padding: 3px;
 		border-radius: 999px;
 		background: var(--bg-recessed);
@@ -268,12 +378,22 @@
 		box-shadow: 0 1px 3px rgba(24, 30, 33, 0.08);
 	}
 
+	.pill-count {
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		color: var(--ink-muted);
+	}
+
 	.candidate-card {
 		background: var(--bg-canvas);
 		border: 1px solid var(--border-hairline);
 		border-radius: var(--radius-lg);
 		padding: 20px;
 		margin-bottom: 18px;
+	}
+
+	.candidate-card.shaping-card {
+		border-color: var(--border-strong);
 	}
 
 	.candidate-meta {
@@ -313,6 +433,15 @@
 		color: var(--ink-secondary);
 	}
 
+	.shape-prompt {
+		margin: 12px 0 0;
+		padding-top: 11px;
+		border-top: 1px dashed var(--border-dashed);
+		font-size: 0.82rem;
+		line-height: 1.5;
+		color: var(--ink-secondary);
+	}
+
 	.pick-actions {
 		display: flex;
 		align-items: center;
@@ -322,6 +451,7 @@
 
 	.pull-btn {
 		flex: 1;
+		min-width: 160px;
 	}
 
 	.pick-foot {

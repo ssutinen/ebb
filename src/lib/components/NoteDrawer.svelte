@@ -9,13 +9,25 @@
 		BatteryLow,
 		Zap,
 		ReceiptText,
-		Trash2
+		Trash2,
+		PenLine
 	} from '@lucide/svelte';
 	import { ebb } from '../state/ebb.svelte';
+	import { needsShaping } from '../engine/slots';
 	import InlineMarkdownEditor from './InlineMarkdownEditor.svelte';
 	import type { EnergyLevel } from '../types';
 
 	const item = $derived(ebb.activeNoteItem);
+	const itemNeedsShaping = $derived(
+		item ? needsShaping(item, ebb.settings, ebb.now) : false
+	);
+	let breadcrumbInputEl: HTMLInputElement | null = $state(null);
+
+	$effect(() => {
+		if (item && ebb.noteFocusBreadcrumb && breadcrumbInputEl) {
+			breadcrumbInputEl.focus();
+		}
+	});
 
 	function toDatetimeLocalValue(iso: string | null): string {
 		if (!iso) return '';
@@ -146,11 +158,27 @@
 						oninput={(e) => ebb.updateItem(item.id, { text: e.currentTarget.value })}
 					/>
 
+					{#if itemNeedsShaping}
+						<div class="shaping-cue" role="note">
+							<PenLine size={14} />
+							<span>
+								{#if item.bounceCount >= 2}
+									Stepped past {item.bounceCount}× — jotting a tiny first step or a couple rough
+									notes here often unlocks it.
+								{:else}
+									Quick capture with no details yet — drop a link, a few bullets, or a 1-line first
+									step to keep it buoyant.
+								{/if}
+							</span>
+						</div>
+					{/if}
+
 					<div class="breadcrumb-box">
 						<label for="note-breadcrumb-input" class="field-label">
 							Breadcrumb <span class="label-hint">· 1-line cue shown on card &amp; status receipts</span>
 						</label>
 						<input
+							bind:this={breadcrumbInputEl}
 							id="note-breadcrumb-input"
 							type="text"
 							class="breadcrumb-input"
@@ -231,6 +259,24 @@
 										contextCue: e.currentTarget.value.trim() ? e.currentTarget.value : null
 									})}
 							/>
+
+							{#if ebb.workspaceProjects.length > 0}
+								<select
+									id="note-project-select"
+									class="workspace-select"
+									aria-label="Project"
+									value={item.projectId ?? ''}
+									onchange={(e) =>
+										ebb.updateItem(item.id, {
+											projectId: e.currentTarget.value || null
+										})}
+								>
+									<option value="">Project: None</option>
+									{#each ebb.workspaceProjects as proj (proj.id)}
+										<option value={proj.id}>Project: {proj.name}</option>
+									{/each}
+								</select>
+							{/if}
 
 							{#if ebb.workspaces.length > 1}
 								<select
@@ -412,6 +458,19 @@
 		letter-spacing: 0;
 		color: var(--ink-muted);
 		opacity: 0.85;
+	}
+
+	.shaping-cue {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 9px 13px;
+		border-radius: var(--radius-md);
+		background: var(--accent-tint);
+		color: var(--accent);
+		font-size: 0.83rem;
+		line-height: 1.45;
+		animation: fadeIn 160ms var(--ease-calm);
 	}
 
 	.breadcrumb-box {

@@ -10,13 +10,16 @@
 		BatteryLow,
 		Zap,
 		Trash2,
-		Shuffle
+		Shuffle,
+		PenLine
 	} from '@lucide/svelte';
 	import { ebb } from '../state/ebb.svelte';
 	import { getDecayCue, getDecayProgress, getDecayStage } from '../engine/decay';
+	import { isThinItem, needsShaping } from '../engine/slots';
 	import { formatAnchorTimestamp } from '../engine/parser';
 
 	const pileItems = $derived(ebb.pileItems);
+	const roughCount = $derived(pileItems.filter((i) => isThinItem(i)).length);
 	const futureAnchors = $derived(ebb.futureAnchors);
 	const compostedItems = $derived(ebb.compostedItems);
 </script>
@@ -65,14 +68,29 @@
 		</div>
 
 		{#if ebb.pileTab === 'pile' && pileItems.length > 0}
-			<button
-				type="button"
-				class="pick-btn"
-				onclick={() => (ebb.pickOneOpen = true)}
-			>
-				<Shuffle size={14} />
-				<span>Pick one for me</span>
-			</button>
+			<div class="pile-top-actions">
+				{#if roughCount > 0}
+					<button
+						type="button"
+						id="pile-shape-trigger"
+						class="pick-btn secondary"
+						title="Spend 2 minutes clarifying bare quick-captures one by one"
+						onclick={() => ebb.openPickOne('shape')}
+					>
+						<PenLine size={13} />
+						<span>Shape rough ({roughCount})</span>
+					</button>
+				{/if}
+
+				<button
+					type="button"
+					class="pick-btn"
+					onclick={() => ebb.openPickOne('any')}
+				>
+					<Shuffle size={14} />
+					<span>Pick one for me</span>
+				</button>
+			</div>
 		{/if}
 	</div>
 
@@ -143,19 +161,23 @@
 					item,
 					stage: getDecayStage(item, ebb.settings, ebb.now),
 					remainingPct: Math.max(4, Math.round((1 - Math.min(1, getDecayProgress(item, ebb.settings, ebb.now))) * 100)),
-					decayCue: getDecayCue(item, ebb.settings, ebb.now)
-				})) as { item, stage, remainingPct, decayCue } (item.id)}
+					decayCue: getDecayCue(item, ebb.settings, ebb.now),
+					shaping: needsShaping(item, ebb.settings, ebb.now)
+				})) as { item, stage, remainingPct, decayCue, shaping } (item.id)}
 					<div class={['pile-row', `stage-${stage}`]}>
 						<button
 							type="button"
 							class="pile-row-main"
-							onclick={() => ebb.openNotes(item.id)}
+							onclick={() => ebb.openNotes(item.id, shaping)}
 						>
 							<span class="pile-title">{item.text}</span>
 							{#if item.breadcrumb}
 								<span class="pile-crumb">↳ {item.breadcrumb}</span>
 							{/if}
 							<div class="pile-meta-line">
+								{#if item.projectId && ebb.getProjectName(item.projectId)}
+									<span class="chip chip-neutral">{ebb.getProjectName(item.projectId)}</span>
+								{/if}
 								{#if item.energy === 'low'}
 									<span class="chip chip-low">
 										<BatteryLow size={11} />
@@ -172,6 +194,12 @@
 								{/if}
 								{#if item.notes && item.notes.trim().length > 0}
 									<span class="meta-icon" title="Has notes"><FileText size={12} /></span>
+								{/if}
+								{#if shaping}
+									<span class="chip chip-shape" title="Rough capture — click to add a quick first step or notes">
+										<PenLine size={10} />
+										Needs shaping
+									</span>
 								{/if}
 								{#if decayCue}
 									<span class="tide-status" title="Time remaining before silent compost">
@@ -373,6 +401,13 @@
 		color: var(--ink-muted);
 	}
 
+	.pile-top-actions {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
 	.pick-btn {
 		display: inline-flex;
 		align-items: center;
@@ -386,12 +421,23 @@
 		border: 1px solid var(--border-hairline);
 		transition:
 			background-color 140ms var(--ease-calm),
-			border-color 140ms var(--ease-calm);
+			border-color 140ms var(--ease-calm),
+			color 140ms var(--ease-calm);
+	}
+
+	.pick-btn.secondary {
+		color: var(--ink-secondary);
 	}
 
 	.pick-btn:hover {
 		background: var(--accent-tint);
 		border-color: var(--accent);
+		color: var(--accent);
+	}
+
+	.chip-shape {
+		background: var(--accent-tint);
+		color: var(--accent);
 	}
 
 	.pile-intro {

@@ -3,6 +3,7 @@ export type ItemStatus = 'pile' | 'active' | 'done' | 'composted';
 export type EnergyLevel = 'low' | 'focus' | null;
 export type ActiveSlotNumber = 1 | 2 | 3;
 export type ReceiptCadence = 'weekly' | 'biweekly';
+export type ProjectStatus = 'active' | 'paused' | 'done';
 
 export interface Workspace {
   id: string;
@@ -12,9 +13,22 @@ export interface Workspace {
   receiptScratchpad: string;
 }
 
+export interface Project {
+  id: string;
+  workspaceId: string;
+  name: string;
+  status: ProjectStatus;
+  blockers: string; // Stored as standard Markdown; edited via live inline rendering
+  notes: string | null; // Optional project-level context scratchpad
+  includeInReceipt: boolean; // Automatically pulled into workspace status receipts
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Item {
   id: string;
   workspaceId: string;
+  projectId: string | null; // Optional attachment to a Project (never required)
   text: string;
   kind: ItemKind;
   status: ItemStatus;
@@ -53,6 +67,7 @@ export interface EbbState {
   version: number;
   workspaces: Workspace[];
   activeWorkspaceId: string;
+  projects: Project[];
   items: Item[];
   settings: UserSettings;
   theme: 'light' | 'dark' | 'system';
