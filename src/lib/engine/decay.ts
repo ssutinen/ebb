@@ -20,25 +20,27 @@ export function getDecayProgress(
   return elapsedMs / shelfLifeMs;
 }
 
+export type DecayStage = 'fresh' | 'settling' | 'drifting' | 'ebbing';
+
 /**
- * Spec visual aging curve: opacity steps down cleanly
- * 100% -> 75% -> 50% -> 30% as lastTouchedAt approaches decayDays.
+ * Categorizes a soft item's tide stage so the UI can communicate aging via
+ * calm surface/border/tide-bar cues while keeping text 100% legible.
  */
-export function getDecayOpacity(
+export function getDecayStage(
   item: Item,
   settings: UserSettings,
   now: Date = new Date()
-): number {
-  if (item.kind === 'anchor' || item.status === 'active') return 1;
+): DecayStage {
+  if (item.kind === 'anchor' || item.status === 'active') return 'fresh';
   const progress = getDecayProgress(item, settings, now);
-  if (progress < 0.35) return 1;
-  if (progress < 0.65) return 0.75;
-  if (progress < 0.85) return 0.5;
-  return 0.3;
+  if (progress < 0.35) return 'fresh';
+  if (progress < 0.65) return 'settling';
+  if (progress < 0.85) return 'drifting';
+  return 'ebbing';
 }
 
 /**
- * Returns a calm, non-judgmental age indicator for pile items nearing compost.
+ * Returns a calm, legible shelf-life cue for soft items approaching compost.
  */
 export function getDecayCue(
   item: Item,
@@ -47,13 +49,13 @@ export function getDecayCue(
 ): string | null {
   if (item.kind === 'anchor' || item.status !== 'pile') return null;
   const progress = getDecayProgress(item, settings, now);
-  if (progress < 0.5) return null;
+  if (progress < 0.35) return null;
   const touched = new Date(item.lastTouchedAt).getTime();
   const remainingDays = Math.ceil(
     (touched + settings.decayDays * MS_PER_DAY - now.getTime()) / MS_PER_DAY
   );
-  if (remainingDays <= 1) return 'drifting out soon';
-  return `fading · ${remainingDays}d`;
+  if (remainingDays <= 1) return 'composts in <1d';
+  return `${remainingDays}d left`;
 }
 
 /**

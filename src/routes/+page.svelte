@@ -78,10 +78,17 @@
 <div class="ebb-shell">
 	<header class="ebb-header">
 		<div class="brand-cluster">
-			<div class="brand-mark" aria-hidden="true">
-				<Waves size={17} />
-			</div>
-			<span class="brand-name">ebb</span>
+			<button
+				type="button"
+				class="brand-home-btn"
+				title="Return to Active 3"
+				onclick={() => ebb.closePile()}
+			>
+				<span class="brand-mark" aria-hidden="true">
+					<Waves size={17} />
+				</span>
+				<span class="brand-name">ebb</span>
+			</button>
 			<span class="brand-date">{todayFormatted}</span>
 		</div>
 
@@ -89,8 +96,9 @@
 			<button
 				type="button"
 				id="open-pile-btn"
-				class="nav-btn"
-				onclick={() => ebb.openPile('pile')}
+				class={['nav-btn', ebb.pileOpen && 'nav-active']}
+				aria-pressed={ebb.pileOpen}
+				onclick={() => (ebb.pileOpen ? ebb.closePile() : ebb.openPile('pile'))}
 			>
 				<Layers size={15} />
 				<span>The Pile</span>
@@ -142,13 +150,16 @@
 	</div>
 
 	<main class="ebb-main">
-		<AnchorsStrip />
-		<ActiveSlots />
-		<DoneTodayFooter />
+		{#if ebb.pileOpen}
+			<PileDrawer />
+		{:else}
+			<AnchorsStrip />
+			<ActiveSlots />
+			<DoneTodayFooter />
+		{/if}
 	</main>
 
-	<!-- Secondary Drawers & Calm Modals -->
-	<PileDrawer />
+	<!-- Distraction-free Task Workspace & Calm Modals -->
 	<NoteDrawer />
 	<PickOneModal />
 	<SwapSlotModal />
@@ -185,6 +196,13 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
+	}
+
+	.brand-home-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 10px;
+		padding: 0;
 	}
 
 	.brand-mark {
@@ -234,7 +252,8 @@
 			color 140ms var(--ease-calm);
 	}
 
-	.nav-btn:hover {
+	.nav-btn:hover,
+	.nav-btn.nav-active {
 		background: var(--bg-recessed);
 		color: var(--ink-primary);
 	}

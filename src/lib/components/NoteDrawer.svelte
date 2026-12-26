@@ -1,6 +1,6 @@
 <script lang="ts">
 	import {
-		X,
+		ArrowLeft,
 		Check,
 		ArrowUpRight,
 		RotateCcw,
@@ -56,32 +56,40 @@
 
 {#if item}
 	<div
-		class="drawer-backdrop"
-		role="presentation"
-		onclick={(e) => {
-			if (e.target === e.currentTarget) ebb.closeNotes();
-		}}
+		id="item-note-drawer"
+		class="focus-canvas"
+		role="dialog"
+		aria-modal="true"
+		aria-label="Focused task workspace"
 	>
-		<div
-			id="item-note-drawer"
-			class="note-drawer"
-			role="dialog"
-			aria-modal="true"
-			aria-label="Item notes"
-		>
-			<div class="drawer-top">
-				<div class="drawer-status-group">
-					<span class="drawer-status-pill">
+		<div class="focus-shell">
+			<header class="focus-topbar">
+				<div class="topbar-left">
+					<button
+						type="button"
+						id="close-note-drawer"
+						class="back-btn"
+						onclick={() => ebb.closeNotes()}
+					>
+						<ArrowLeft size={15} />
+						<span>{ebb.pileOpen ? 'Back to The Pile' : 'Back to Active 3'}</span>
+						<span class="kbd-hint">Esc</span>
+					</button>
+
+					<span class="status-divider" aria-hidden="true">·</span>
+
+					<span class="focus-status-pill">
 						{#if item.status === 'active'}
 							Slot 0{item.activeSlot}
 						{:else if item.status === 'pile'}
-							In The Pile
+							The Pile
 						{:else if item.status === 'composted'}
 							Composted
 						{:else}
 							Completed
 						{/if}
 					</span>
+
 					{#if item.kind === 'anchor'}
 						<span class="chip chip-anchor">
 							<Anchor size={11} />
@@ -90,7 +98,7 @@
 					{/if}
 				</div>
 
-				<div class="drawer-top-actions">
+				<div class="topbar-actions">
 					{#if item.status === 'composted'}
 						<button
 							type="button"
@@ -107,7 +115,7 @@
 							onclick={() => ebb.requestPromoteToActive(item.id)}
 						>
 							<ArrowUpRight size={14} />
-							<span>Active</span>
+							<span>Pull into Active</span>
 						</button>
 					{/if}
 
@@ -124,147 +132,137 @@
 							<span>Done</span>
 						</button>
 					{/if}
-
-					<button
-						type="button"
-						id="close-note-drawer"
-						class="icon-close"
-						aria-label="Close notes"
-						onclick={() => ebb.closeNotes()}
-					>
-						<X size={18} />
-					</button>
 				</div>
-			</div>
+			</header>
 
-			<div class="drawer-scroll">
-				<input
-					type="text"
-					id="note-item-title"
-					class="title-input"
-					value={item.text}
-					aria-label="Item title"
-					oninput={(e) => ebb.updateItem(item.id, { text: e.currentTarget.value })}
-				/>
-
-				<div class="breadcrumb-box">
-					<label for="note-breadcrumb-input" class="field-label">
-						Breadcrumb <span class="label-hint">· 1-line cue shown on card &amp; status receipts</span>
-					</label>
+			<div class="focus-scroll">
+				<div class="focus-sheet">
 					<input
-						id="note-breadcrumb-input"
 						type="text"
-						class="breadcrumb-input"
-						value={item.breadcrumb ?? ''}
-						placeholder="Where did you leave off? e.g. Waiting on Alex's schema sign-off"
-						oninput={(e) =>
-							ebb.updateItem(item.id, {
-								breadcrumb: e.currentTarget.value.trim() ? e.currentTarget.value : null
-							})}
+						id="note-item-title"
+						class="title-input"
+						value={item.text}
+						aria-label="Item title"
+						oninput={(e) => ebb.updateItem(item.id, { text: e.currentTarget.value })}
 					/>
-				</div>
 
-				<div class="notes-surface">
-					<div class="notes-label-row">
-						<span class="field-label">
-							Notes <span class="label-hint">· live Markdown, kept private from receipts</span>
-						</span>
-					</div>
-
-					<InlineMarkdownEditor
-						itemKey={item.id}
-						value={item.notes ?? ''}
-						onchange={(md) => ebb.updateItem(item.id, { notes: md || null })}
-					/>
-				</div>
-			</div>
-
-			<div class="drawer-footer">
-				<div class="meta-row">
-					<div class="meta-group">
-						<button
-							type="button"
-							class={['meta-toggle', item.energy === 'low' && 'active-low']}
-							onclick={() => setEnergy('low')}
-						>
-							<BatteryLow size={14} />
-							<span>Low Battery</span>
-						</button>
-
-						<button
-							type="button"
-							class={['meta-toggle', item.energy === 'focus' && 'active-focus']}
-							onclick={() => setEnergy('focus')}
-						>
-							<Zap size={13} />
-							<span>Focus</span>
-						</button>
-
-						<button
-							type="button"
-							class={['meta-toggle', item.includeInReceipt && 'active-accent']}
-							onclick={() =>
-								ebb.updateItem(item.id, { includeInReceipt: !item.includeInReceipt })}
-						>
-							<ReceiptText size={13} />
-							<span>In receipt</span>
-						</button>
-
-						<button
-							type="button"
-							class={['meta-toggle', item.kind === 'anchor' && 'active-anchor']}
-							onclick={toggleAnchorKind}
-						>
-							<Anchor size={13} />
-							<span>Hard deadline</span>
-						</button>
-					</div>
-
-					<div class="meta-secondary">
+					<div class="breadcrumb-box">
+						<label for="note-breadcrumb-input" class="field-label">
+							Breadcrumb <span class="label-hint">· 1-line cue shown on card &amp; status receipts</span>
+						</label>
 						<input
+							id="note-breadcrumb-input"
 							type="text"
-							class="context-input"
-							value={item.contextCue ?? ''}
-							placeholder="Context cue (e.g. at desk)"
-							aria-label="Context cue"
+							class="breadcrumb-input"
+							value={item.breadcrumb ?? ''}
+							placeholder="Where did you leave off? e.g. Waiting on Alex's schema sign-off"
 							oninput={(e) =>
 								ebb.updateItem(item.id, {
-									contextCue: e.currentTarget.value.trim() ? e.currentTarget.value : null
+									breadcrumb: e.currentTarget.value.trim() ? e.currentTarget.value : null
 								})}
 						/>
-
-						{#if item.kind === 'anchor'}
-							<input
-								type="datetime-local"
-								class="deadline-input"
-								value={toDatetimeLocalValue(item.deadlineAt)}
-								aria-label="Hard deadline date and time"
-								onchange={(e) => handleDeadlineChange(e.currentTarget.value)}
-							/>
-						{/if}
-
-						{#if item.status !== 'composted'}
-							<button
-								type="button"
-								class="quiet-danger"
-								title="Quietly move to Compost"
-								onclick={() => ebb.dropItem(item.id)}
-							>
-								<Wind size={14} />
-								<span>Compost</span>
-							</button>
-						{:else}
-							<button
-								type="button"
-								class="quiet-danger"
-								title="Delete permanently"
-								onclick={() => ebb.deleteItemPermanently(item.id)}
-							>
-								<Trash2 size={14} />
-								<span>Delete</span>
-							</button>
-						{/if}
 					</div>
+
+					<div class="notes-surface">
+						<div class="notes-label-row">
+							<span class="field-label">
+								Notes <span class="label-hint">· live Markdown, kept private from receipts</span>
+							</span>
+						</div>
+
+						<InlineMarkdownEditor
+							itemKey={item.id}
+							value={item.notes ?? ''}
+							onchange={(md) => ebb.updateItem(item.id, { notes: md || null })}
+						/>
+					</div>
+
+					<footer class="sheet-meta">
+						<div class="meta-group">
+							<button
+								type="button"
+								class={['meta-toggle', item.energy === 'low' && 'active-low']}
+								onclick={() => setEnergy('low')}
+							>
+								<BatteryLow size={14} />
+								<span>Low Battery</span>
+							</button>
+
+							<button
+								type="button"
+								class={['meta-toggle', item.energy === 'focus' && 'active-focus']}
+								onclick={() => setEnergy('focus')}
+							>
+								<Zap size={13} />
+								<span>Focus</span>
+							</button>
+
+							<button
+								type="button"
+								class={['meta-toggle', item.includeInReceipt && 'active-accent']}
+								onclick={() =>
+									ebb.updateItem(item.id, { includeInReceipt: !item.includeInReceipt })}
+							>
+								<ReceiptText size={13} />
+								<span>In receipt</span>
+							</button>
+
+							<button
+								type="button"
+								class={['meta-toggle', item.kind === 'anchor' && 'active-anchor']}
+								onclick={toggleAnchorKind}
+							>
+								<Anchor size={13} />
+								<span>Hard deadline</span>
+							</button>
+						</div>
+
+						<div class="meta-secondary">
+							<input
+								type="text"
+								class="context-input"
+								value={item.contextCue ?? ''}
+								placeholder="Context cue (e.g. at desk)"
+								aria-label="Context cue"
+								oninput={(e) =>
+									ebb.updateItem(item.id, {
+										contextCue: e.currentTarget.value.trim() ? e.currentTarget.value : null
+									})}
+							/>
+
+							{#if item.kind === 'anchor'}
+								<input
+									type="datetime-local"
+									class="deadline-input"
+									value={toDatetimeLocalValue(item.deadlineAt)}
+									aria-label="Hard deadline date and time"
+									onchange={(e) => handleDeadlineChange(e.currentTarget.value)}
+								/>
+							{/if}
+
+							{#if item.status !== 'composted'}
+								<button
+									type="button"
+									class="quiet-danger"
+									title="Quietly move to Compost"
+									onclick={() => ebb.dropItem(item.id)}
+								>
+									<Wind size={14} />
+									<span>Compost</span>
+								</button>
+							{:else}
+								<button
+									type="button"
+									class="quiet-danger"
+									title="Delete permanently"
+									onclick={() => ebb.deleteItemPermanently(item.id)}
+								>
+									<Trash2 size={14} />
+									<span>Delete</span>
+								</button>
+							{/if}
+						</div>
+					</footer>
 				</div>
 			</div>
 		</div>
@@ -272,43 +270,69 @@
 {/if}
 
 <style>
-	.drawer-backdrop {
+	.focus-canvas {
 		position: fixed;
 		inset: 0;
 		z-index: 60;
-		background: var(--bg-overlay);
-		display: flex;
-		justify-content: flex-end;
-		animation: fadeIn 160ms var(--ease-calm);
-	}
-
-	.note-drawer {
-		width: min(620px, 100vw);
-		height: 100vh;
-		background: var(--bg-surface);
-		border-left: 1px solid var(--border-hairline);
-		box-shadow: var(--shadow-drawer);
+		background-color: var(--bg-canvas);
+		background-image:
+			radial-gradient(ellipse 80% 50% at 50% -10%, var(--bg-canvas-accent), transparent 70%),
+			radial-gradient(ellipse 60% 40% at 90% 100%, var(--accent-tint), transparent 65%);
 		display: flex;
 		flex-direction: column;
-		animation: slideInRight 210ms var(--ease-calm);
+		animation: fadeIn 180ms var(--ease-calm);
 	}
 
-	.drawer-top {
+	.focus-shell {
+		width: 100%;
+		height: 100%;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.focus-topbar {
+		width: 100%;
+		max-width: 840px;
+		margin: 0 auto;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-		padding: 14px 20px;
-		border-bottom: 1px solid var(--border-hairline);
+		gap: 12px;
+		padding: 18px 24px 12px;
+		flex-wrap: wrap;
 	}
 
-	.drawer-status-group {
+	.topbar-left {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 10px;
+		flex-wrap: wrap;
 	}
 
-	.drawer-status-pill {
+	.back-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		padding: 6px 10px 6px 8px;
+		border-radius: var(--radius-sm);
+		font-size: 0.85rem;
+		font-weight: 500;
+		color: var(--ink-secondary);
+		transition:
+			background-color 140ms var(--ease-calm),
+			color 140ms var(--ease-calm);
+	}
+
+	.back-btn:hover {
+		background: var(--bg-recessed);
+		color: var(--ink-primary);
+	}
+
+	.status-divider {
+		color: var(--border-strong);
+	}
+
+	.focus-status-pill {
 		font-family: var(--font-mono);
 		font-size: 0.74rem;
 		color: var(--ink-muted);
@@ -316,34 +340,31 @@
 		letter-spacing: 0.05em;
 	}
 
-	.drawer-top-actions {
+	.topbar-actions {
 		display: flex;
 		align-items: center;
 		gap: 8px;
 	}
 
-	.icon-close {
-		width: 32px;
-		height: 32px;
-		border-radius: var(--radius-sm);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--ink-muted);
-	}
-
-	.icon-close:hover {
-		background: var(--bg-recessed);
-		color: var(--ink-primary);
-	}
-
-	.drawer-scroll {
+	.focus-scroll {
 		flex: 1;
 		overflow-y: auto;
-		padding: 22px 26px 28px;
+		padding: 8px 24px 48px;
+	}
+
+	.focus-sheet {
+		width: 100%;
+		max-width: 792px;
+		margin: 0 auto;
+		background: var(--bg-surface);
+		border: 1px solid var(--border-hairline);
+		border-radius: var(--radius-xl);
+		box-shadow: var(--shadow-card);
+		padding: 34px 40px 26px;
 		display: flex;
 		flex-direction: column;
-		gap: 18px;
+		gap: 22px;
+		animation: riseIn 200ms var(--ease-calm);
 	}
 
 	.title-input {
@@ -351,10 +372,10 @@
 		border: none;
 		background: transparent;
 		font-family: var(--font-serif);
-		font-size: 1.55rem;
+		font-size: 1.85rem;
 		font-weight: 500;
-		line-height: 1.3;
-		letter-spacing: -0.015em;
+		line-height: 1.28;
+		letter-spacing: -0.018em;
 		color: var(--ink-primary);
 		outline: none;
 		padding: 0;
@@ -362,10 +383,10 @@
 
 	.field-label {
 		display: block;
-		font-size: 0.75rem;
+		font-size: 0.73rem;
 		font-weight: 600;
 		text-transform: uppercase;
-		letter-spacing: 0.05em;
+		letter-spacing: 0.055em;
 		color: var(--ink-muted);
 		margin-bottom: 6px;
 	}
@@ -382,14 +403,14 @@
 		background: var(--bg-canvas);
 		border: 1px solid var(--border-hairline);
 		border-radius: var(--radius-md);
-		padding: 10px 13px;
+		padding: 11px 15px;
 	}
 
 	.breadcrumb-input {
 		width: 100%;
 		border: none;
 		background: transparent;
-		font-size: 0.92rem;
+		font-size: 0.94rem;
 		color: var(--ink-primary);
 		outline: none;
 		padding: 2px 0;
@@ -403,29 +424,26 @@
 		flex: 1;
 		display: flex;
 		flex-direction: column;
-		padding-top: 6px;
+		padding-top: 4px;
+		min-height: 320px;
 	}
 
 	.notes-label-row {
-		margin-bottom: 6px;
+		margin-bottom: 8px;
 	}
 
-	.drawer-footer {
-		padding: 14px 20px 16px;
+	.sheet-meta {
+		padding-top: 18px;
 		border-top: 1px solid var(--border-hairline);
-		background: var(--bg-canvas);
-	}
-
-	.meta-row {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
+		gap: 11px;
 	}
 
 	.meta-group {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 7px;
 		flex-wrap: wrap;
 	}
 
@@ -433,12 +451,12 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		padding: 5px 10px;
+		padding: 5px 11px;
 		border-radius: 999px;
-		font-size: 0.78rem;
+		font-size: 0.79rem;
 		font-weight: 500;
 		color: var(--ink-secondary);
-		background: var(--bg-surface);
+		background: var(--bg-canvas);
 		border: 1px solid var(--border-hairline);
 		transition:
 			background-color 140ms ease,
@@ -484,18 +502,19 @@
 
 	.context-input,
 	.deadline-input {
-		padding: 5px 10px;
+		padding: 6px 11px;
 		border-radius: var(--radius-sm);
 		border: 1px solid var(--border-hairline);
-		background: var(--bg-surface);
-		font-size: 0.8rem;
+		background: var(--bg-canvas);
+		font-size: 0.82rem;
 		color: var(--ink-primary);
 		outline: none;
 	}
 
 	.context-input {
 		flex: 1;
-		min-width: 150px;
+		min-width: 180px;
+		max-width: 300px;
 	}
 
 	.context-input:focus,
@@ -508,14 +527,36 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		padding: 5px 9px;
+		padding: 5px 10px;
 		border-radius: var(--radius-sm);
-		font-size: 0.78rem;
+		font-size: 0.8rem;
 		color: var(--ink-muted);
 	}
 
 	.quiet-danger:hover {
 		background: var(--bg-recessed);
 		color: var(--ink-primary);
+	}
+
+	@media (max-width: 640px) {
+		.focus-topbar {
+			padding: 14px 14px 10px;
+		}
+
+		.focus-scroll {
+			padding: 4px 14px 32px;
+		}
+
+		.focus-sheet {
+			padding: 22px 20px 20px;
+		}
+
+		.title-input {
+			font-size: 1.45rem;
+		}
+
+		.back-btn .kbd-hint {
+			display: none;
+		}
 	}
 </style>

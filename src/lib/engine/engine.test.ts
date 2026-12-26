@@ -3,7 +3,7 @@ import type { Item, UserSettings } from '../types';
 import { parseCaptureInput } from './parser';
 import {
 	applyFreshSlate,
-	getDecayOpacity,
+	getDecayStage,
 	getUpcomingAnchors,
 	shouldTriggerFreshSlate,
 	sweepCompost
@@ -71,23 +71,23 @@ describe('Smart Capture Parser', () => {
 });
 
 describe('Decay, Compost, & Guilt-Free Recovery', () => {
-	it('steps opacity cleanly 1.0 -> 0.75 -> 0.50 -> 0.30 as soft items age', () => {
+	it('progresses soft items through legible tide stages (fresh -> settling -> drifting -> ebbing)', () => {
 		const age = (days: number) =>
 			makeItem({ lastTouchedAt: new Date(NOW.getTime() - days * 86400000).toISOString() });
 
-		expect(getDecayOpacity(age(1), DEFAULT_SETTINGS, NOW)).toBe(1);
-		expect(getDecayOpacity(age(4.5), DEFAULT_SETTINGS, NOW)).toBe(0.75);
-		expect(getDecayOpacity(age(7), DEFAULT_SETTINGS, NOW)).toBe(0.5);
-		expect(getDecayOpacity(age(9.2), DEFAULT_SETTINGS, NOW)).toBe(0.3);
+		expect(getDecayStage(age(1), DEFAULT_SETTINGS, NOW)).toBe('fresh');
+		expect(getDecayStage(age(4.5), DEFAULT_SETTINGS, NOW)).toBe('settling');
+		expect(getDecayStage(age(7), DEFAULT_SETTINGS, NOW)).toBe('drifting');
+		expect(getDecayStage(age(9.2), DEFAULT_SETTINGS, NOW)).toBe('ebbing');
 	});
 
-	it('never visually decays Hard Anchors', () => {
+	it('never ages Hard Anchors out of fresh stage', () => {
 		const anchor = makeItem({
 			kind: 'anchor',
 			deadlineAt: new Date(NOW.getTime() + 12 * 3600000).toISOString(),
 			lastTouchedAt: new Date(NOW.getTime() - 9 * 86400000).toISOString()
 		});
-		expect(getDecayOpacity(anchor, DEFAULT_SETTINGS, NOW)).toBe(1);
+		expect(getDecayStage(anchor, DEFAULT_SETTINGS, NOW)).toBe('fresh');
 	});
 
 	it('silently composts soft Pile items past decayDays while preserving anchors', () => {

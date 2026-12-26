@@ -1,6 +1,6 @@
 <script lang="ts">
 	import {
-		X,
+		ArrowLeft,
 		ArrowUpRight,
 		Check,
 		FileText,
@@ -9,10 +9,11 @@
 		Anchor,
 		BatteryLow,
 		Zap,
-		Trash2
+		Trash2,
+		Shuffle
 	} from '@lucide/svelte';
 	import { ebb } from '../state/ebb.svelte';
-	import { getDecayCue, getDecayOpacity } from '../engine/decay';
+	import { getDecayCue, getDecayProgress, getDecayStage } from '../engine/decay';
 	import { formatAnchorTimestamp } from '../engine/parser';
 
 	const pileItems = $derived(ebb.pileItems);
@@ -20,22 +21,21 @@
 	const compostedItems = $derived(ebb.compostedItems);
 </script>
 
-{#if ebb.pileOpen}
-	<div
-		class="drawer-backdrop"
-		role="presentation"
-		onclick={(e) => {
-			if (e.target === e.currentTarget) ebb.closePile();
-		}}
-	>
-		<div
-			id="pile-drawer"
-			class="pile-drawer"
-			role="dialog"
-			aria-modal="true"
-			aria-label="The Pile and Compost"
-		>
-			<div class="pile-header">
+<section id="pile-drawer" class="pile-view" aria-label="The Pile and Compost">
+	<div class="pile-top">
+		<div class="pile-top-left">
+			<button
+				type="button"
+				id="close-pile-drawer"
+				class="back-link"
+				onclick={() => ebb.closePile()}
+			>
+				<ArrowLeft size={15} />
+				<span>Back to Active 3</span>
+			</button>
+
+			<div class="pile-title-row">
+				<h1>{ebb.pileTab === 'pile' ? 'The Pile' : 'Composted'}</h1>
 				<div class="pile-tabs" role="tablist">
 					<button
 						type="button"
@@ -61,253 +61,295 @@
 						<span class="tab-count">{compostedItems.length}</span>
 					</button>
 				</div>
-
-				<button
-					type="button"
-					id="close-pile-drawer"
-					class="icon-close"
-					aria-label="Close Pile"
-					onclick={() => ebb.closePile()}
-				>
-					<X size={18} />
-				</button>
-			</div>
-
-			<div class="pile-scroll">
-				{#if ebb.pileTab === 'pile'}
-					<p class="pile-intro">
-						Soft intentions fade gently over <strong>{ebb.settings.decayDays} days</strong> untouched,
-						then silently drift into Compost.
-					</p>
-
-					{#if futureAnchors.length > 0}
-						<div class="pile-group">
-							<div class="group-label">Later Hard Anchors</div>
-							{#each futureAnchors as item (item.id)}
-								<div class="pile-row anchor-row">
-									<button
-										type="button"
-										class="pile-row-main"
-										onclick={() => ebb.openNotes(item.id)}
-									>
-										<span class="pile-title">{item.text}</span>
-										<div class="pile-meta-line">
-											{#if item.deadlineAt}
-												<span class="chip chip-anchor">
-													<Anchor size={10} />
-													{formatAnchorTimestamp(item.deadlineAt, ebb.now)}
-												</span>
-											{/if}
-											{#if item.notes && item.notes.trim().length > 0}
-												<span class="meta-icon" title="Has notes"><FileText size={12} /></span>
-											{/if}
-										</div>
-									</button>
-
-									<div class="pile-row-actions">
-										<button
-											type="button"
-											class="row-icon-btn"
-											title="Pull into Active 3"
-											onclick={() => ebb.requestPromoteToActive(item.id)}
-										>
-											<ArrowUpRight size={14} />
-										</button>
-										<button
-											type="button"
-											class="row-icon-btn"
-											title="Mark done"
-											onclick={() => ebb.markDone(item.id)}
-										>
-											<Check size={14} />
-										</button>
-									</div>
-								</div>
-							{/each}
-						</div>
-					{/if}
-
-					{#if pileItems.length === 0}
-						<div class="empty-pile">
-							<p>The Pile is clear.</p>
-							<span>Drop anything into the Capture Bar whenever a thought surfaces.</span>
-						</div>
-					{:else}
-						<div class="pile-list">
-							{#each pileItems.map((item) => ({ item, opacity: getDecayOpacity(item, ebb.settings, ebb.now), decayCue: getDecayCue(item, ebb.settings, ebb.now) })) as { item, opacity, decayCue } (item.id)}
-								<div class="pile-row" style={`opacity: ${opacity};`}>
-									<button
-										type="button"
-										class="pile-row-main"
-										onclick={() => ebb.openNotes(item.id)}
-									>
-										<span class="pile-title">{item.text}</span>
-										{#if item.breadcrumb}
-											<span class="pile-crumb">↳ {item.breadcrumb}</span>
-										{/if}
-										<div class="pile-meta-line">
-											{#if item.energy === 'low'}
-												<span class="chip chip-low">
-													<BatteryLow size={11} />
-													Low
-												</span>
-											{:else if item.energy === 'focus'}
-												<span class="chip chip-focus">
-													<Zap size={10} />
-													Focus
-												</span>
-											{/if}
-											{#if item.contextCue}
-												<span class="meta-text">{item.contextCue}</span>
-											{/if}
-											{#if item.notes && item.notes.trim().length > 0}
-												<span class="meta-icon" title="Has notes"><FileText size={12} /></span>
-											{/if}
-											{#if decayCue}
-												<span class="decay-cue">{decayCue}</span>
-											{/if}
-										</div>
-									</button>
-
-									<div class="pile-row-actions">
-										<button
-											type="button"
-											class="promote-btn"
-											title="Pull into Active 3"
-											onclick={() => ebb.requestPromoteToActive(item.id)}
-										>
-											<ArrowUpRight size={13} />
-											<span>Active</span>
-										</button>
-										<button
-											type="button"
-											class="row-icon-btn"
-											title="Mark done"
-											onclick={() => ebb.markDone(item.id)}
-										>
-											<Check size={14} />
-										</button>
-										<button
-											type="button"
-											class="row-icon-btn"
-											title="Quietly compost"
-											onclick={() => ebb.dropItem(item.id)}
-										>
-											<Wind size={14} />
-										</button>
-									</div>
-								</div>
-							{/each}
-						</div>
-					{/if}
-				{:else}
-					<p class="pile-intro">
-						Nothing is truly lost. Composted items and their notes stay searchable and can be rescued
-						in one click.
-					</p>
-
-					{#if compostedItems.length === 0}
-						<div class="empty-pile">
-							<p>Compost is empty.</p>
-							<span>Items you drop or leave untouched past their shelf life gather quietly here.</span>
-						</div>
-					{:else}
-						<div class="pile-list">
-							{#each compostedItems as item (item.id)}
-								<div class="pile-row composted-row">
-									<button
-										type="button"
-										class="pile-row-main"
-										onclick={() => ebb.openNotes(item.id)}
-									>
-										<span class="pile-title">{item.text}</span>
-										{#if item.notes && item.notes.trim().length > 0}
-											<div class="pile-meta-line">
-												<span class="meta-icon"><FileText size={12} /></span>
-												<span class="meta-text">Notes preserved</span>
-											</div>
-										{/if}
-									</button>
-
-									<div class="pile-row-actions">
-										<button
-											type="button"
-											class="promote-btn"
-											onclick={() => ebb.rescueItem(item.id, false)}
-										>
-											<RotateCcw size={13} />
-											<span>Rescue</span>
-										</button>
-										<button
-											type="button"
-											class="row-icon-btn"
-											title="Rescue directly to Active 3"
-											onclick={() => ebb.rescueItem(item.id, true)}
-										>
-											<ArrowUpRight size={14} />
-										</button>
-										<button
-											type="button"
-											class="row-icon-btn"
-											title="Delete permanently"
-											onclick={() => ebb.deleteItemPermanently(item.id)}
-										>
-											<Trash2 size={13} />
-										</button>
-									</div>
-								</div>
-							{/each}
-						</div>
-					{/if}
-				{/if}
 			</div>
 		</div>
+
+		{#if ebb.pileTab === 'pile' && pileItems.length > 0}
+			<button
+				type="button"
+				class="pick-btn"
+				onclick={() => (ebb.pickOneOpen = true)}
+			>
+				<Shuffle size={14} />
+				<span>Pick one for me</span>
+			</button>
+		{/if}
 	</div>
-{/if}
+
+	{#if ebb.pileTab === 'pile'}
+		<p class="pile-intro">
+			Soft intentions settle toward the bottom over <strong>{ebb.settings.decayDays} days</strong>
+			untouched, then silently move into Compost. Click any item to open its focused workspace.
+		</p>
+
+		{#if futureAnchors.length > 0}
+			<div class="pile-group">
+				<div class="group-label">Later Hard Anchors</div>
+				<div class="pile-list">
+					{#each futureAnchors as item (item.id)}
+						<div class="pile-row anchor-row">
+							<button
+								type="button"
+								class="pile-row-main"
+								onclick={() => ebb.openNotes(item.id)}
+							>
+								<span class="pile-title">{item.text}</span>
+								<div class="pile-meta-line">
+									{#if item.deadlineAt}
+										<span class="chip chip-anchor">
+											<Anchor size={10} />
+											{formatAnchorTimestamp(item.deadlineAt, ebb.now)}
+										</span>
+									{/if}
+									{#if item.notes && item.notes.trim().length > 0}
+										<span class="meta-icon" title="Has notes"><FileText size={12} /></span>
+									{/if}
+								</div>
+							</button>
+
+							<div class="pile-row-actions">
+								<button
+									type="button"
+									class="promote-btn"
+									title="Pull into Active 3"
+									onclick={() => ebb.requestPromoteToActive(item.id)}
+								>
+									<ArrowUpRight size={13} />
+									<span>Active</span>
+								</button>
+								<button
+									type="button"
+									class="row-icon-btn"
+									title="Mark done"
+									onclick={() => ebb.markDone(item.id)}
+								>
+									<Check size={14} />
+								</button>
+							</div>
+						</div>
+					{/each}
+				</div>
+			</div>
+		{/if}
+
+		{#if pileItems.length === 0}
+			<div class="empty-pile">
+				<p>The Pile is clear.</p>
+				<span>Drop anything into the Capture Bar above whenever a thought surfaces.</span>
+			</div>
+		{:else}
+			<div class="pile-list">
+				{#each pileItems.map((item) => ({
+					item,
+					stage: getDecayStage(item, ebb.settings, ebb.now),
+					remainingPct: Math.max(4, Math.round((1 - Math.min(1, getDecayProgress(item, ebb.settings, ebb.now))) * 100)),
+					decayCue: getDecayCue(item, ebb.settings, ebb.now)
+				})) as { item, stage, remainingPct, decayCue } (item.id)}
+					<div class={['pile-row', `stage-${stage}`]}>
+						<button
+							type="button"
+							class="pile-row-main"
+							onclick={() => ebb.openNotes(item.id)}
+						>
+							<span class="pile-title">{item.text}</span>
+							{#if item.breadcrumb}
+								<span class="pile-crumb">↳ {item.breadcrumb}</span>
+							{/if}
+							<div class="pile-meta-line">
+								{#if item.energy === 'low'}
+									<span class="chip chip-low">
+										<BatteryLow size={11} />
+										Low
+									</span>
+								{:else if item.energy === 'focus'}
+									<span class="chip chip-focus">
+										<Zap size={10} />
+										Focus
+									</span>
+								{/if}
+								{#if item.contextCue}
+									<span class="meta-text">{item.contextCue}</span>
+								{/if}
+								{#if item.notes && item.notes.trim().length > 0}
+									<span class="meta-icon" title="Has notes"><FileText size={12} /></span>
+								{/if}
+								{#if decayCue}
+									<span class="tide-status" title="Time remaining before silent compost">
+										<span class="tide-track" aria-hidden="true">
+											<span class="tide-fill" style={`width: ${remainingPct}%;`}></span>
+										</span>
+										<span class="decay-cue">{decayCue}</span>
+									</span>
+								{/if}
+							</div>
+						</button>
+
+						<div class="pile-row-actions">
+							<button
+								type="button"
+								class="promote-btn"
+								title="Pull into Active 3"
+								onclick={() => ebb.requestPromoteToActive(item.id)}
+							>
+								<ArrowUpRight size={13} />
+								<span>Active</span>
+							</button>
+							<button
+								type="button"
+								class="row-icon-btn"
+								title="Mark done"
+								onclick={() => ebb.markDone(item.id)}
+							>
+								<Check size={14} />
+							</button>
+							<button
+								type="button"
+								class="row-icon-btn"
+								title="Quietly compost"
+								onclick={() => ebb.dropItem(item.id)}
+							>
+								<Wind size={14} />
+							</button>
+						</div>
+					</div>
+				{/each}
+			</div>
+		{/if}
+	{:else}
+		<p class="pile-intro">
+			Nothing is truly lost. Composted items and their notes stay searchable and can be rescued
+			in one click.
+		</p>
+
+		{#if compostedItems.length === 0}
+			<div class="empty-pile">
+				<p>Compost is empty.</p>
+				<span>Items you drop or leave untouched past their shelf life gather quietly here.</span>
+			</div>
+		{:else}
+			<div class="pile-list">
+				{#each compostedItems as item (item.id)}
+					<div class="pile-row composted-row">
+						<button
+							type="button"
+							class="pile-row-main"
+							onclick={() => ebb.openNotes(item.id)}
+						>
+							<span class="pile-title">{item.text}</span>
+							{#if item.notes && item.notes.trim().length > 0}
+								<div class="pile-meta-line">
+									<span class="meta-icon"><FileText size={12} /></span>
+									<span class="meta-text">Notes preserved</span>
+								</div>
+							{/if}
+						</button>
+
+						<div class="pile-row-actions">
+							<button
+								type="button"
+								class="promote-btn"
+								onclick={() => ebb.rescueItem(item.id, false)}
+							>
+								<RotateCcw size={13} />
+								<span>Rescue</span>
+							</button>
+							<button
+								type="button"
+								class="row-icon-btn"
+								title="Rescue directly to Active 3"
+								onclick={() => ebb.rescueItem(item.id, true)}
+							>
+								<ArrowUpRight size={14} />
+							</button>
+							<button
+								type="button"
+								class="row-icon-btn"
+								title="Delete permanently"
+								onclick={() => ebb.deleteItemPermanently(item.id)}
+							>
+								<Trash2 size={13} />
+							</button>
+						</div>
+					</div>
+				{/each}
+			</div>
+		{/if}
+	{/if}
+</section>
 
 <style>
-	.drawer-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 50;
-		background: var(--bg-overlay);
-		display: flex;
-		justify-content: flex-end;
-		animation: fadeIn 150ms var(--ease-calm);
+	.pile-view {
+		width: 100%;
+		max-width: 780px;
+		margin: 0 auto;
+		animation: fadeIn 180ms var(--ease-calm);
 	}
 
-	.pile-drawer {
-		width: min(500px, 100vw);
-		height: 100vh;
-		background: var(--bg-surface);
-		border-left: 1px solid var(--border-hairline);
-		box-shadow: var(--shadow-drawer);
+	.pile-top {
+		display: flex;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 14px;
+		margin-bottom: 12px;
+		flex-wrap: wrap;
+	}
+
+	.pile-top-left {
 		display: flex;
 		flex-direction: column;
-		animation: slideInRight 200ms var(--ease-calm);
+		gap: 8px;
 	}
 
-	.pile-header {
+	.back-link {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 0.82rem;
+		font-weight: 500;
+		color: var(--ink-muted);
+		padding: 2px 0;
+		width: fit-content;
+		transition: color 140ms var(--ease-calm);
+	}
+
+	.back-link:hover {
+		color: var(--ink-primary);
+	}
+
+	.pile-title-row {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		padding: 14px 18px;
-		border-bottom: 1px solid var(--border-hairline);
+		gap: 16px;
+		flex-wrap: wrap;
+	}
+
+	.pile-title-row h1 {
+		margin: 0;
+		font-family: var(--font-serif);
+		font-size: 1.65rem;
+		font-weight: 500;
+		letter-spacing: -0.015em;
+		line-height: 1.2;
+		color: var(--ink-primary);
 	}
 
 	.pile-tabs {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 4px;
+		padding: 3px;
+		border-radius: 999px;
+		background: var(--bg-recessed);
+		border: 1px solid var(--border-hairline);
 	}
 
 	.tab-btn {
 		display: inline-flex;
 		align-items: center;
-		gap: 7px;
-		padding: 6px 12px;
+		gap: 6px;
+		padding: 4px 11px;
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: 0.81rem;
 		font-weight: 500;
 		color: var(--ink-muted);
 		transition:
@@ -320,50 +362,51 @@
 	}
 
 	.tab-btn.active {
-		background: var(--bg-recessed);
+		background: var(--bg-surface);
 		color: var(--ink-primary);
+		box-shadow: 0 1px 2px rgba(24, 30, 33, 0.06);
 	}
 
 	.tab-count {
 		font-family: var(--font-mono);
-		font-size: 0.74rem;
+		font-size: 0.72rem;
 		color: var(--ink-muted);
 	}
 
-	.icon-close {
-		width: 32px;
-		height: 32px;
-		border-radius: var(--radius-sm);
+	.pick-btn {
 		display: inline-flex;
 		align-items: center;
-		justify-content: center;
-		color: var(--ink-muted);
+		gap: 7px;
+		padding: 7px 13px;
+		border-radius: 999px;
+		font-size: 0.83rem;
+		font-weight: 500;
+		background: var(--bg-surface);
+		color: var(--accent);
+		border: 1px solid var(--border-hairline);
+		transition:
+			background-color 140ms var(--ease-calm),
+			border-color 140ms var(--ease-calm);
 	}
 
-	.icon-close:hover {
-		background: var(--bg-recessed);
-		color: var(--ink-primary);
-	}
-
-	.pile-scroll {
-		flex: 1;
-		overflow-y: auto;
-		padding: 16px 20px 28px;
+	.pick-btn:hover {
+		background: var(--accent-tint);
+		border-color: var(--accent);
 	}
 
 	.pile-intro {
-		margin: 0 0 16px;
-		font-size: 0.83rem;
+		margin: 0 0 20px;
+		font-size: 0.86rem;
 		color: var(--ink-muted);
-		line-height: 1.5;
+		line-height: 1.55;
 	}
 
 	.pile-group {
-		margin-bottom: 18px;
+		margin-bottom: 22px;
 	}
 
 	.group-label {
-		font-size: 0.72rem;
+		font-size: 0.73rem;
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -374,27 +417,47 @@
 	.pile-list {
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: 8px;
 	}
 
+	/* All rows preserve 100% readable typography; aging is communicated via surface & tide gauge */
 	.pile-row {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-		padding: 11px 12px;
-		border-radius: var(--radius-md);
-		background: var(--bg-canvas);
+		gap: 14px;
+		padding: 14px 16px;
+		border-radius: var(--radius-lg);
+		background: var(--bg-surface);
 		border: 1px solid var(--border-hairline);
+		box-shadow: var(--shadow-card);
 		transition:
-			opacity 220ms var(--ease-calm),
 			border-color 150ms ease,
+			box-shadow 150ms ease,
 			background-color 150ms ease;
 	}
 
+	.pile-row.stage-settling {
+		box-shadow: none;
+	}
+
+	.pile-row.stage-drifting {
+		background: var(--bg-canvas);
+		box-shadow: none;
+	}
+
+	.pile-row.stage-ebbing {
+		background: var(--bg-recessed);
+		border-style: dashed;
+		border-color: var(--border-dashed);
+		box-shadow: none;
+	}
+
 	.pile-row:hover {
-		opacity: 1 !important;
+		background: var(--bg-surface);
+		border-style: solid;
 		border-color: var(--border-strong);
+		box-shadow: var(--shadow-card-hover);
 	}
 
 	.pile-row.anchor-row {
@@ -403,7 +466,9 @@
 	}
 
 	.pile-row.composted-row {
-		opacity: 0.82;
+		background: var(--bg-canvas);
+		border-style: dashed;
+		box-shadow: none;
 	}
 
 	.pile-row-main {
@@ -417,21 +482,25 @@
 	}
 
 	.pile-title {
-		font-size: 0.91rem;
+		font-size: 0.96rem;
 		font-weight: 500;
 		color: var(--ink-primary);
 		line-height: 1.4;
 	}
 
+	.pile-row-main:hover .pile-title {
+		color: var(--accent);
+	}
+
 	.pile-crumb {
-		font-size: 0.8rem;
+		font-size: 0.82rem;
 		color: var(--ink-secondary);
 	}
 
 	.pile-meta-line {
 		display: flex;
 		align-items: center;
-		gap: 7px;
+		gap: 9px;
 		flex-wrap: wrap;
 	}
 
@@ -441,20 +510,53 @@
 	}
 
 	.meta-text {
-		font-size: 0.74rem;
-		color: var(--ink-muted);
+		font-size: 0.76rem;
+		color: var(--ink-secondary);
+	}
+
+	.tide-status {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 2px 8px;
+		border-radius: 999px;
+		background: var(--bg-recessed);
+		border: 1px solid var(--border-hairline);
+	}
+
+	.pile-row.stage-ebbing .tide-status {
+		background: var(--bg-surface);
+	}
+
+	.tide-track {
+		width: 28px;
+		height: 4px;
+		border-radius: 999px;
+		background: var(--border-hairline);
+		overflow: hidden;
+		display: inline-flex;
+	}
+
+	.tide-fill {
+		height: 100%;
+		border-radius: 999px;
+		background: var(--accent);
+	}
+
+	.pile-row.stage-ebbing .tide-fill {
+		background: var(--anchor-ink);
 	}
 
 	.decay-cue {
 		font-family: var(--font-mono);
 		font-size: 0.71rem;
-		color: var(--ink-muted);
+		color: var(--ink-secondary);
 	}
 
 	.pile-row-actions {
 		display: flex;
 		align-items: center;
-		gap: 4px;
+		gap: 5px;
 		flex-shrink: 0;
 	}
 
@@ -462,12 +564,15 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		padding: 5px 9px;
+		padding: 6px 11px;
 		border-radius: var(--radius-sm);
-		font-size: 0.77rem;
+		font-size: 0.79rem;
 		font-weight: 500;
 		color: var(--accent);
 		background: var(--accent-tint);
+		transition:
+			background-color 140ms ease,
+			color 140ms ease;
 	}
 
 	.promote-btn:hover {
@@ -480,13 +585,13 @@
 	}
 
 	.row-icon-btn {
-		width: 28px;
-		height: 28px;
+		width: 30px;
+		height: 30px;
 		border-radius: var(--radius-sm);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		color: var(--ink-muted);
+		color: var(--ink-secondary);
 	}
 
 	.row-icon-btn:hover {
@@ -495,19 +600,22 @@
 	}
 
 	.empty-pile {
-		padding: 40px 16px;
+		padding: 56px 20px;
 		text-align: center;
 		color: var(--ink-muted);
+		background: var(--bg-recessed);
+		border: 1px dashed var(--border-dashed);
+		border-radius: var(--radius-xl);
 	}
 
 	.empty-pile p {
 		margin: 0 0 6px;
 		font-family: var(--font-serif);
-		font-size: 1.15rem;
+		font-size: 1.2rem;
 		color: var(--ink-secondary);
 	}
 
 	.empty-pile span {
-		font-size: 0.84rem;
+		font-size: 0.85rem;
 	}
 </style>

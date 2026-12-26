@@ -86,8 +86,8 @@
 							ebb.updateSettings({ decayDays: parseInt(e.currentTarget.value, 10) })}
 					/>
 					<p class="setting-desc">
-						Untouched soft items in The Pile gradually fade and silently compost after this many
-						days. Editing notes refreshes the clock.
+						Untouched soft items in The Pile settle toward the bottom with a calm shelf-life gauge
+						and silently compost after this many days. Editing notes refreshes the clock.
 					</p>
 				</div>
 
