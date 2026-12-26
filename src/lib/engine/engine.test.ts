@@ -1,0 +1,276 @@
+import { describe, expect, it } from 'vitest';
+import type { Item, UserSettings } from '../types';
+import { parseCaptureInput } from './parser';
+import {
+	applyFreshSlate,
+	getDecayOpacity,
+	getUpcomingAnchors,
+	shouldTriggerFreshSlate,
+	sweepCompost
+} from './decay';
+import { getActiveSlots, pickOneFromPile, promoteToSlot } from './slots';
+import { editorJsonToMarkdown, markdownToEditorHtml } from './markdown';
+import { buildReceiptData, formatReceiptMarkdown } from './receipts';
+
+const NOW = new Date('2026-12-26T12:00:00.000Z');
+
+function makeItem(overrides: Partial<Item> = {}): Item {
+	return {
+		id: 'item-1',
+		text: 'Test task',
+		kind: 'soft',
+		status: 'pile',
+		activeSlot: null,
+		breadcrumb: null,
+		notes: null,
+		energy: null,
+		contextCue: null,
+		includeInReceipt: false,
+		deadlineAt: null,
+		createdAt: NOW.toISOString(),
+		lastTouchedAt: NOW.toISOString(),
+		completedAt: null,
+		compostedAt: null,
+		bounceCount: 0,
+		...overrides
+	};
+}
+
+const DEFAULT_SETTINGS: UserSettings = {
+	decayDays: 10,
+	amnesiaDays: 7,
+	receiptCadence: 'weekly',
+	lastActiveSessionAt: NOW.toISOString()
+};
+
+describe('Smart Capture Parser', () => {
+	it('parses optional shorthand without polluting display text', () => {
+		const res = parseCaptureInput('Clean up build cache !low @work ~"at desk"', NOW);
+		expect(res.cleanText).toBe('Clean up build cache');
+		expect(res.energy).toBe('low');
+		expect(res.includeInReceipt).toBe(true);
+		expect(res.contextCue).toBe('at desk');
+		expect(res.detectedAnchor).toBeNull();
+	});
+
+	it('detects natural-language concrete deadlines for Smart Anchor confirmation', () => {
+		const res = parseCaptureInput('Submit Q3 forecast Friday 5pm', NOW);
+		expect(res.cleanText).toBe('Submit Q3 forecast Friday 5pm');
+		expect(res.detectedAnchor).not.toBeNull();
+		const deadline = new Date(res.detectedAnchor!.deadlineAt);
+		expect(deadline.getDay()).toBe(5); // Friday
+		expect(deadline.getHours()).toBe(17);
+	});
+
+	it('detects relative durations like "in 2 hours"', () => {
+		const res = parseCaptureInput('Call pharmacy in 2 hours', NOW);
+		expect(res.detectedAnchor).not.toBeNull();
+		const diffMs = new Date(res.detectedAnchor!.deadlineAt).getTime() - NOW.getTime();
+		expect(diffMs).toBe(2 * 3600000);
+	});
+});
+
+describe('Decay, Compost, & Guilt-Free Recovery', () => {
+	it('steps opacity cleanly 1.0 -> 0.75 -> 0.50 -> 0.30 as soft items age', () => {
+		const age = (days: number) =>
+			makeItem({ lastTouchedAt: new Date(NOW.getTime() - days * 86400000).toISOString() });
+
+		expect(getDecayOpacity(age(1), DEFAULT_SETTINGS, NOW)).toBe(1);
+		expect(getDecayOpacity(age(4.5), DEFAULT_SETTINGS, NOW)).toBe(0.75);
+		expect(getDecayOpacity(age(7), DEFAULT_SETTINGS, NOW)).toBe(0.5);
+		expect(getDecayOpacity(age(9.2), DEFAULT_SETTINGS, NOW)).toBe(0.3);
+	});
+
+	it('never visually decays Hard Anchors', () => {
+		const anchor = makeItem({
+			kind: 'anchor',
+			deadlineAt: new Date(NOW.getTime() + 12 * 3600000).toISOString(),
+			lastTouchedAt: new Date(NOW.getTime() - 9 * 86400000).toISOString()
+		});
+		expect(getDecayOpacity(anchor, DEFAULT_SETTINGS, NOW)).toBe(1);
+	});
+
+	it('silently composts soft Pile items past decayDays while preserving anchors', () => {
+		const oldSoft = makeItem({
+			id: 'old-soft',
+			lastTouchedAt: new Date(NOW.getTime() - 11 * 86400000).toISOString()
+		});
+		const oldAnchor = makeItem({
+			id: 'old-anchor',
+			kind: 'anchor',
+			deadlineAt: new Date(NOW.getTime() + 10 * 3600000).toISOString(),
+			lastTouchedAt: new Date(NOW.getTime() - 12 * 86400000).toISOString()
+		});
+		const { items, newlyCompostedCount } = sweepCompost(
+			[oldSoft, oldAnchor],
+			DEFAULT_SETTINGS,
+			NOW
+		);
+		expect(newlyCompostedCount).toBe(1);
+		expect(items.find((i) => i.id === 'old-soft')?.status).toBe('composted');
+		expect(items.find((i) => i.id === 'old-anchor')?.status).toBe('pile');
+	});
+
+	it('triggers Fresh Slate after amnesiaDays and sweeps soft items while keeping anchors', () => {
+		const settings: UserSettings = {
+			...DEFAULT_SETTINGS,
+			lastActiveSessionAt: new Date(NOW.getTime() - 9 * 86400000).toISOString()
+		};
+		const items = [
+			makeItem({ id: 'a', status: 'active', activeSlot: 1 }),
+			makeItem({ id: 'b', status: 'pile' }),
+			makeItem({
+				id: 'c',
+				kind: 'anchor',
+				status: 'pile',
+				deadlineAt: new Date(NOW.getTime() + 24 * 3600000).toISOString()
+			})
+		];
+
+		expect(shouldTriggerFreshSlate(settings, items, NOW)).toBe(true);
+		const { items: swept, sweptCount } = applyFreshSlate(items, NOW);
+		expect(sweptCount).toBe(2);
+		expect(swept.find((i) => i.id === 'a')?.status).toBe('composted');
+		expect(swept.find((i) => i.id === 'a')?.activeSlot).toBeNull();
+		expect(swept.find((i) => i.id === 'c')?.status).toBe('pile');
+	});
+
+	it('surfaces only anchors due within 48 hours in Today Hard Anchors strip', () => {
+		const soon = makeItem({
+			id: 'soon',
+			kind: 'anchor',
+			deadlineAt: new Date(NOW.getTime() + 20 * 3600000).toISOString()
+		});
+		const far = makeItem({
+			id: 'far',
+			kind: 'anchor',
+			deadlineAt: new Date(NOW.getTime() + 96 * 3600000).toISOString()
+		});
+		const upcoming = getUpcomingAnchors([soon, far], NOW);
+		expect(upcoming.map((i) => i.id)).toEqual(['soon']);
+	});
+});
+
+describe('Active 3 Spatial Constancy & Just Hand Me One', () => {
+	it('keeps Slot 2 and Slot 3 locked when Slot 1 clears', () => {
+		const items = [
+			makeItem({ id: 's1', status: 'done', activeSlot: null }),
+			makeItem({ id: 's2', status: 'active', activeSlot: 2 }),
+			makeItem({ id: 's3', status: 'active', activeSlot: 3 })
+		];
+		const slots = getActiveSlots(items);
+		expect(slots[0]).toBeNull();
+		expect(slots[1]?.id).toBe('s2');
+		expect(slots[2]?.id).toBe('s3');
+	});
+
+	it('swaps an occupied slot back to Pile and increments its bounceCount', () => {
+		const items = [
+			makeItem({ id: 's1', status: 'active', activeSlot: 1, bounceCount: 0 }),
+			makeItem({ id: 'incoming', status: 'pile', activeSlot: null })
+		];
+		const next = promoteToSlot(items, 'incoming', 1, NOW);
+		expect(next.find((i) => i.id === 'incoming')?.activeSlot).toBe(1);
+		const bumped = next.find((i) => i.id === 's1');
+		expect(bumped?.status).toBe('pile');
+		expect(bumped?.activeSlot).toBeNull();
+		expect(bumped?.bounceCount).toBe(1);
+	});
+
+	it('filters Low Battery items in Just Hand Me One mode', () => {
+		const items = [
+			makeItem({ id: 'focus-item', energy: 'focus' }),
+			makeItem({ id: 'low-item', energy: 'low' })
+		];
+		const pick = pickOneFromPile(
+			items,
+			DEFAULT_SETTINGS,
+			{ lowBatteryOnly: true, passedIds: [] },
+			NOW
+		);
+		expect(pick.item?.id).toBe('low-item');
+		expect(pick.poolCount).toBe(1);
+	});
+});
+
+describe('Portable Inline Markdown Serialization', () => {
+	it('converts GFM task checkboxes to TipTap taskList HTML', () => {
+		const html = markdownToEditorHtml('- [ ] Open task\n- [x] Done task');
+		expect(html).toContain('data-type="taskList"');
+		expect(html).toContain('data-type="taskItem" data-checked="false"');
+		expect(html).toContain('data-type="taskItem" data-checked="true"');
+	});
+
+	it('serializes TipTap ProseMirror JSON back to clean CommonMark/GFM', () => {
+		const md = editorJsonToMarkdown({
+			type: 'doc',
+			content: [
+				{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Plan' }] },
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'Read ' },
+						{
+							type: 'text',
+							text: 'docs',
+							marks: [{ type: 'link', attrs: { href: 'https://example.com' } }]
+						},
+						{ type: 'text', text: ' and ' },
+						{ type: 'text', text: 'ship', marks: [{ type: 'bold' }] }
+					]
+				},
+				{
+					type: 'taskList',
+					content: [
+						{
+							type: 'taskItem',
+							attrs: { checked: true },
+							content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Draft' }] }]
+						},
+						{
+							type: 'taskItem',
+							attrs: { checked: false },
+							content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Review' }] }]
+						}
+					]
+				}
+			]
+		});
+
+		expect(md).toBe(
+			'## Plan\n\nRead [docs](https://example.com) and **ship**\n\n- [x] Draft\n- [ ] Review'
+		);
+	});
+});
+
+describe('Zero-Overhead Status Receipts', () => {
+	it('pulls completed work and parked breadcrumbs while excluding private notes', () => {
+		const items = [
+			makeItem({
+				id: 'done-1',
+				text: 'Shipped caching layer',
+				status: 'done',
+				completedAt: new Date(NOW.getTime() - 2 * 86400000).toISOString(),
+				breadcrumb: 'Reduced p95 by 35%',
+				notes: 'PRIVATE SCRATCHPAD SECRET'
+			}),
+			makeItem({
+				id: 'parked-1',
+				text: 'Finalize schema migration',
+				status: 'active',
+				activeSlot: 1,
+				breadcrumb: 'Waiting on Alex review',
+				notes: 'MORE PRIVATE NOTES'
+			})
+		];
+
+		const data = buildReceiptData(items, 'weekly', NOW);
+		const md = formatReceiptMarkdown(data, new Set(['done-1', 'parked-1']), '- No blockers');
+
+		expect(md).toContain('Shipped caching layer');
+		expect(md).toContain('Waiting on Alex review');
+		expect(md).toContain('- No blockers');
+		expect(md).not.toContain('PRIVATE SCRATCHPAD SECRET');
+		expect(md).not.toContain('MORE PRIVATE NOTES');
+	});
+});

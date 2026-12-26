@@ -1,0 +1,319 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { Layers, ReceiptText, SlidersHorizontal, Moon, Sun, Waves } from '@lucide/svelte';
+	import { ebb } from '../lib/state/ebb.svelte';
+	import CaptureBar from '#lib/components/CaptureBar.svelte';
+	import AnchorsStrip from '#lib/components/AnchorsStrip.svelte';
+	import ActiveSlots from '#lib/components/ActiveSlots.svelte';
+	import DoneTodayFooter from '#lib/components/DoneTodayFooter.svelte';
+	import NoteDrawer from '#lib/components/NoteDrawer.svelte';
+	import PileDrawer from '#lib/components/PileDrawer.svelte';
+	import PickOneModal from '#lib/components/PickOneModal.svelte';
+	import SwapSlotModal from '#lib/components/SwapSlotModal.svelte';
+	import ReceiptModal from '#lib/components/ReceiptModal.svelte';
+	import FreshSlateModal from '#lib/components/FreshSlateModal.svelte';
+	import SettingsModal from '#lib/components/SettingsModal.svelte';
+
+	let captureBar: ReturnType<typeof CaptureBar> | undefined = $state();
+
+	const todayFormatted = $derived(
+		ebb.now.toLocaleDateString([], {
+			weekday: 'long',
+			month: 'long',
+			day: 'numeric'
+		})
+	);
+
+	onMount(() => {
+		const cleanupStore = ebb.init();
+
+		function handleGlobalKeydown(e: KeyboardEvent) {
+			const target = e.target as HTMLElement | null;
+			const isTypingField =
+				target &&
+				(target.tagName === 'INPUT' ||
+					target.tagName === 'TEXTAREA' ||
+					target.isContentEditable);
+
+			// Cmd/Ctrl + K always focuses Capture Bar
+			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+				e.preventDefault();
+				captureBar?.focusCapture(false);
+				return;
+			}
+
+			// "/" focuses Capture Bar when not currently typing
+			if (e.key === '/' && !isTypingField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+				e.preventDefault();
+				captureBar?.focusCapture(false);
+				return;
+			}
+
+			// Escape closes topmost modal/drawer calmly
+			if (e.key === 'Escape') {
+				if (ebb.pendingSwapItemId) {
+					ebb.cancelSwap();
+				} else if (ebb.activeNoteItemId) {
+					ebb.closeNotes();
+				} else if (ebb.pickOneOpen) {
+					ebb.pickOneOpen = false;
+				} else if (ebb.receiptOpen) {
+					ebb.receiptOpen = false;
+				} else if (ebb.settingsOpen) {
+					ebb.settingsOpen = false;
+				} else if (ebb.pileOpen) {
+					ebb.closePile();
+				}
+			}
+		}
+
+		window.addEventListener('keydown', handleGlobalKeydown);
+		return () => {
+			window.removeEventListener('keydown', handleGlobalKeydown);
+			cleanupStore();
+		};
+	});
+</script>
+
+<div class="ebb-shell">
+	<header class="ebb-header">
+		<div class="brand-cluster">
+			<div class="brand-mark" aria-hidden="true">
+				<Waves size={17} />
+			</div>
+			<span class="brand-name">ebb</span>
+			<span class="brand-date">{todayFormatted}</span>
+		</div>
+
+		<nav class="header-nav" aria-label="Workspace tools">
+			<button
+				type="button"
+				id="open-pile-btn"
+				class="nav-btn"
+				onclick={() => ebb.openPile('pile')}
+			>
+				<Layers size={15} />
+				<span>The Pile</span>
+				{#if ebb.pileItems.length > 0}
+					<span class="quiet-count">{ebb.pileItems.length}</span>
+				{/if}
+			</button>
+
+			<button
+				type="button"
+				id="open-receipt-btn"
+				class="nav-btn"
+				onclick={() => (ebb.receiptOpen = true)}
+			>
+				<ReceiptText size={15} />
+				<span>Receipt</span>
+			</button>
+
+			<button
+				type="button"
+				id="open-settings-btn"
+				class="nav-icon-btn"
+				title="Tide & Storage settings"
+				aria-label="Settings"
+				onclick={() => (ebb.settingsOpen = true)}
+			>
+				<SlidersHorizontal size={15} />
+			</button>
+
+			<button
+				type="button"
+				id="theme-toggle-btn"
+				class="nav-icon-btn"
+				title={ebb.theme === 'dark' ? 'Switch to Coastal Linen (Light)' : 'Switch to Night Tide (Dark)'}
+				aria-label="Toggle color theme"
+				onclick={() => ebb.toggleTheme()}
+			>
+				{#if ebb.theme === 'dark'}
+					<Sun size={15} />
+				{:else}
+					<Moon size={15} />
+				{/if}
+			</button>
+		</nav>
+	</header>
+
+	<div class="pinned-capture">
+		<CaptureBar bind:this={captureBar} />
+	</div>
+
+	<main class="ebb-main">
+		<AnchorsStrip />
+		<ActiveSlots />
+		<DoneTodayFooter />
+	</main>
+
+	<!-- Secondary Drawers & Calm Modals -->
+	<PileDrawer />
+	<NoteDrawer />
+	<PickOneModal />
+	<SwapSlotModal />
+	<ReceiptModal />
+	<FreshSlateModal />
+	<SettingsModal />
+
+	{#if ebb.toastMessage}
+		<div class="ebb-toast" role="status" aria-live="polite">
+			{ebb.toastMessage}
+		</div>
+	{/if}
+</div>
+
+<style>
+	.ebb-shell {
+		min-height: 100vh;
+		display: flex;
+		flex-direction: column;
+		max-width: 1040px;
+		margin: 0 auto;
+		padding: 0 24px 36px;
+	}
+
+	.ebb-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 20px 0 14px;
+	}
+
+	.brand-cluster {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.brand-mark {
+		width: 30px;
+		height: 30px;
+		border-radius: 9px;
+		background: var(--ink-primary);
+		color: var(--bg-canvas);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.brand-name {
+		font-family: var(--font-serif);
+		font-size: 1.45rem;
+		font-weight: 500;
+		letter-spacing: -0.02em;
+		line-height: 1;
+		color: var(--ink-primary);
+	}
+
+	.brand-date {
+		font-size: 0.82rem;
+		color: var(--ink-muted);
+		padding-left: 10px;
+		border-left: 1px solid var(--border-hairline);
+	}
+
+	.header-nav {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.nav-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		padding: 6px 11px;
+		border-radius: var(--radius-sm);
+		font-size: 0.84rem;
+		font-weight: 500;
+		color: var(--ink-secondary);
+		transition:
+			background-color 140ms var(--ease-calm),
+			color 140ms var(--ease-calm);
+	}
+
+	.nav-btn:hover {
+		background: var(--bg-recessed);
+		color: var(--ink-primary);
+	}
+
+	.quiet-count {
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		color: var(--ink-muted);
+		background: var(--bg-recessed);
+		padding: 1px 6px;
+		border-radius: 999px;
+	}
+
+	.nav-icon-btn {
+		width: 32px;
+		height: 32px;
+		border-radius: var(--radius-sm);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--ink-muted);
+		transition:
+			background-color 140ms var(--ease-calm),
+			color 140ms var(--ease-calm);
+	}
+
+	.nav-icon-btn:hover {
+		background: var(--bg-recessed);
+		color: var(--ink-primary);
+	}
+
+	.pinned-capture {
+		position: sticky;
+		top: 0;
+		z-index: 25;
+		padding: 8px 0 22px;
+		background: linear-gradient(
+			to bottom,
+			var(--bg-canvas) 0%,
+			var(--bg-canvas) 78%,
+			transparent 100%
+		);
+	}
+
+	.ebb-main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 24px;
+	}
+
+	.ebb-toast {
+		position: fixed;
+		bottom: 22px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 100;
+		padding: 8px 16px;
+		border-radius: 999px;
+		background: var(--ink-primary);
+		color: var(--bg-canvas);
+		font-size: 0.82rem;
+		font-weight: 500;
+		box-shadow: var(--shadow-modal);
+		animation: riseIn 160ms var(--ease-calm);
+		pointer-events: none;
+	}
+
+	@media (max-width: 640px) {
+		.ebb-shell {
+			padding: 0 14px 28px;
+		}
+
+		.brand-date {
+			display: none;
+		}
+
+		.nav-btn span:not(.quiet-count) {
+			display: none;
+		}
+	}
+</style>

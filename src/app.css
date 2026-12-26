@@ -1,0 +1,520 @@
+:root {
+	/* Coastal Linen (Light Default) */
+	--bg-canvas: #f6f4ef;
+	--bg-canvas-accent: #efece4;
+	--bg-surface: #fcfbf8;
+	--bg-surface-hover: #f9f7f2;
+	--bg-recessed: #efeae0;
+	--bg-recessed-hover: #e9e3d7;
+	--bg-overlay: rgba(24, 30, 33, 0.32);
+
+	--ink-primary: #1d2428;
+	--ink-secondary: #586267;
+	--ink-muted: #8b9397;
+	--ink-subtle: #aba8a0;
+
+	--border-hairline: #e4dfd5;
+	--border-strong: #cfc8ba;
+	--border-dashed: #d2cabd;
+
+	/* Deep Fjord Teal Accent (restraint: used only for purposeful focus) */
+	--accent: #225c65;
+	--accent-hover: #1a4951;
+	--accent-tint: rgba(34, 92, 101, 0.085);
+	--accent-ring: rgba(34, 92, 101, 0.24);
+
+	/* Hard Anchor Distinction (warm terracotta-ochre, crisp & calm, never red guilt) */
+	--anchor-ink: #8f4e27;
+	--anchor-surface: #fbf7f1;
+	--anchor-border: #d9bfa7;
+	--anchor-pill: rgba(143, 78, 39, 0.1);
+
+	/* Low-Battery Energy Cue (gentle botanical sage) */
+	--sage-ink: #3f6a54;
+	--sage-pill: rgba(63, 106, 84, 0.1);
+
+	/* Focus Energy Cue (deep slate-blue) */
+	--focus-ink: #35526b;
+	--focus-pill: rgba(53, 82, 107, 0.1);
+
+	/* Shadows & Elevation */
+	--shadow-card: 0 1px 2px rgba(29, 36, 40, 0.04), 0 4px 14px rgba(29, 36, 40, 0.035);
+	--shadow-card-hover: 0 2px 4px rgba(29, 36, 40, 0.06), 0 10px 24px rgba(29, 36, 40, 0.065);
+	--shadow-drawer: -12px 0 36px rgba(24, 30, 33, 0.12);
+	--shadow-modal: 0 20px 56px rgba(24, 30, 33, 0.18), 0 2px 8px rgba(24, 30, 33, 0.06);
+
+	/* Typography */
+	--font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+	--font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+	/* Radii & Motion */
+	--radius-sm: 6px;
+	--radius-md: 10px;
+	--radius-lg: 14px;
+	--radius-xl: 18px;
+	--ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme='dark'] {
+	/* Night Tide (Calm Dark, zero violet/purple) */
+	--bg-canvas: #13181b;
+	--bg-canvas-accent: #181f23;
+	--bg-surface: #1a2125;
+	--bg-surface-hover: #20292e;
+	--bg-recessed: #101518;
+	--bg-recessed-hover: #151c20;
+	--bg-overlay: rgba(5, 9, 11, 0.62);
+
+	--ink-primary: #eae6dd;
+	--ink-secondary: #a4adb2;
+	--ink-muted: #6e787d;
+	--ink-subtle: #4c555a;
+
+	--border-hairline: #273136;
+	--border-strong: #37434a;
+	--border-dashed: #2f3b41;
+
+	--accent: #6eb7c1;
+	--accent-hover: #87c8d1;
+	--accent-tint: rgba(110, 183, 193, 0.12);
+	--accent-ring: rgba(110, 183, 193, 0.28);
+
+	--anchor-ink: #dca075;
+	--anchor-surface: #201c19;
+	--anchor-border: #4a372a;
+	--anchor-pill: rgba(220, 160, 117, 0.14);
+
+	--sage-ink: #89ba9f;
+	--sage-pill: rgba(137, 186, 159, 0.14);
+
+	--focus-ink: #8cb2cf;
+	--focus-pill: rgba(140, 178, 207, 0.14);
+
+	--shadow-card: 0 1px 2px rgba(0, 0, 0, 0.26), 0 6px 18px rgba(0, 0, 0, 0.22);
+	--shadow-card-hover: 0 4px 10px rgba(0, 0, 0, 0.35), 0 14px 28px rgba(0, 0, 0, 0.3);
+	--shadow-drawer: -14px 0 42px rgba(0, 0, 0, 0.45);
+	--shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.52);
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	min-height: 100%;
+	background-color: var(--bg-canvas);
+	background-image:
+		radial-gradient(ellipse 80% 50% at 50% -10%, var(--bg-canvas-accent), transparent 70%),
+		radial-gradient(ellipse 60% 40% at 90% 100%, var(--accent-tint), transparent 65%);
+	background-attachment: fixed;
+	color: var(--ink-primary);
+	font-family: var(--font-sans);
+	font-size: 15px;
+	line-height: 1.55;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	transition:
+		background-color 240ms var(--ease-calm),
+		color 240ms var(--ease-calm);
+}
+
+button,
+input,
+textarea,
+select {
+	font-family: inherit;
+	color: inherit;
+}
+
+button {
+	cursor: pointer;
+	border: none;
+	background: transparent;
+}
+
+a {
+	color: var(--accent);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+}
+
+a:hover {
+	color: var(--accent-hover);
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* Reusable Buttons */
+.btn-ghost {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 11px;
+	border-radius: var(--radius-sm);
+	font-size: 0.85rem;
+	font-weight: 500;
+	color: var(--ink-secondary);
+	transition:
+		background-color 150ms var(--ease-calm),
+		color 150ms var(--ease-calm);
+}
+
+.btn-ghost:hover {
+	background-color: var(--bg-recessed);
+	color: var(--ink-primary);
+}
+
+.btn-subtle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 7px 13px;
+	border-radius: var(--radius-sm);
+	font-size: 0.85rem;
+	font-weight: 500;
+	color: var(--ink-primary);
+	background-color: var(--bg-recessed);
+	border: 1px solid var(--border-hairline);
+	transition:
+		background-color 150ms var(--ease-calm),
+		border-color 150ms var(--ease-calm),
+		transform 120ms var(--ease-calm);
+}
+
+.btn-subtle:hover {
+	background-color: var(--bg-recessed-hover);
+	border-color: var(--border-strong);
+}
+
+.btn-primary {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	padding: 8px 15px;
+	border-radius: var(--radius-sm);
+	font-size: 0.86rem;
+	font-weight: 500;
+	background-color: var(--accent);
+	color: #f9faf9;
+	transition:
+		background-color 150ms var(--ease-calm),
+		transform 120ms var(--ease-calm),
+		opacity 150ms var(--ease-calm);
+}
+
+[data-theme='dark'] .btn-primary {
+	color: #10171a;
+}
+
+.btn-primary:hover {
+	background-color: var(--accent-hover);
+}
+
+.btn-primary:active,
+.btn-subtle:active {
+	transform: translateY(1px);
+}
+
+.kbd-hint {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 1px 6px;
+	border-radius: 4px;
+	font-family: var(--font-mono);
+	font-size: 0.72rem;
+	color: var(--ink-muted);
+	background-color: var(--bg-recessed);
+	border: 1px solid var(--border-hairline);
+}
+
+/* Metadata Chips */
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 0.74rem;
+	font-weight: 500;
+	line-height: 1.4;
+	white-space: nowrap;
+}
+
+.chip-low {
+	background: var(--sage-pill);
+	color: var(--sage-ink);
+}
+
+.chip-focus {
+	background: var(--focus-pill);
+	color: var(--focus-ink);
+}
+
+.chip-anchor {
+	background: var(--anchor-pill);
+	color: var(--anchor-ink);
+	font-family: var(--font-mono);
+	font-size: 0.72rem;
+}
+
+.chip-neutral {
+	background: var(--bg-recessed);
+	color: var(--ink-secondary);
+}
+
+/* Backdrop & Sheet Animations */
+@keyframes fadeIn {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes slideInRight {
+	from {
+		transform: translateX(24px);
+		opacity: 0;
+	}
+	to {
+		transform: translateX(0);
+		opacity: 1;
+	}
+}
+
+@keyframes riseIn {
+	from {
+		transform: translateY(10px) scale(0.985);
+		opacity: 0;
+	}
+	to {
+		transform: translateY(0) scale(1);
+		opacity: 1;
+	}
+}
+
+/* Live Inline-Rendered Markdown (TipTap ProseMirror) */
+.ebb-md-editor .ProseMirror {
+	outline: none;
+	min-height: 220px;
+	font-size: 0.95rem;
+	line-height: 1.7;
+	color: var(--ink-primary);
+}
+
+.ebb-md-editor.compact .ProseMirror {
+	min-height: 120px;
+	font-size: 0.9rem;
+}
+
+.ebb-md-editor .ProseMirror > *:first-child {
+	margin-top: 0;
+}
+
+.ebb-md-editor .ProseMirror > *:last-child {
+	margin-bottom: 0;
+}
+
+.ebb-md-editor .ProseMirror p {
+	margin: 0.55em 0;
+}
+
+.ebb-md-editor .ProseMirror h1,
+.ebb-md-editor .ProseMirror h2,
+.ebb-md-editor .ProseMirror h3 {
+	font-family: var(--font-serif);
+	font-weight: 500;
+	line-height: 1.3;
+	letter-spacing: -0.01em;
+	color: var(--ink-primary);
+	margin: 1.15em 0 0.45em;
+}
+
+.ebb-md-editor .ProseMirror h1 {
+	font-size: 1.5rem;
+}
+
+.ebb-md-editor .ProseMirror h2 {
+	font-size: 1.24rem;
+}
+
+.ebb-md-editor .ProseMirror h3 {
+	font-size: 1.08rem;
+}
+
+.ebb-md-editor .ProseMirror ul,
+.ebb-md-editor .ProseMirror ol {
+	padding-left: 1.35rem;
+	margin: 0.5em 0;
+}
+
+.ebb-md-editor .ProseMirror li {
+	margin: 0.25em 0;
+}
+
+.ebb-md-editor .ProseMirror li p {
+	margin: 0;
+}
+
+/* Scratchpad Checkboxes (Informal, inline inside notes) */
+.ebb-md-editor .ProseMirror ul[data-type='taskList'] {
+	list-style: none;
+	padding-left: 0;
+	margin: 0.6em 0;
+}
+
+.ebb-md-editor .ProseMirror ul[data-type='taskList'] li {
+	display: flex;
+	align-items: flex-start;
+	gap: 9px;
+	margin: 0.35em 0;
+}
+
+.ebb-md-editor .ProseMirror ul[data-type='taskList'] li > label {
+	flex: 0 0 auto;
+	margin-top: 3px;
+	user-select: none;
+	display: flex;
+	align-items: center;
+}
+
+.ebb-md-editor .ProseMirror ul[data-type='taskList'] li > label input[type='checkbox'] {
+	appearance: none;
+	-webkit-appearance: none;
+	width: 15px;
+	height: 15px;
+	border: 1.5px solid var(--border-strong);
+	border-radius: 4px;
+	background: var(--bg-surface);
+	cursor: pointer;
+	position: relative;
+	transition:
+		background-color 140ms var(--ease-calm),
+		border-color 140ms var(--ease-calm);
+}
+
+.ebb-md-editor .ProseMirror ul[data-type='taskList'] li > label input[type='checkbox']:checked {
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+.ebb-md-editor
+	.ProseMirror
+	ul[data-type='taskList']
+	li
+	> label
+	input[type='checkbox']:checked::after {
+	content: '';
+	position: absolute;
+	left: 4px;
+	top: 1px;
+	width: 4px;
+	height: 8px;
+	border: solid #ffffff;
+	border-width: 0 1.8px 1.8px 0;
+	transform: rotate(42deg);
+}
+
+[data-theme='dark']
+	.ebb-md-editor
+	.ProseMirror
+	ul[data-type='taskList']
+	li
+	> label
+	input[type='checkbox']:checked::after {
+	border-color: #10171a;
+}
+
+.ebb-md-editor .ProseMirror ul[data-type='taskList'] li[data-checked='true'] > div {
+	color: var(--ink-muted);
+	text-decoration: line-through;
+	text-decoration-color: var(--border-strong);
+}
+
+.ebb-md-editor .ProseMirror ul[data-type='taskList'] li > div {
+	flex: 1 1 auto;
+}
+
+/* Blockquote */
+.ebb-md-editor .ProseMirror blockquote {
+	border-left: 2.5px solid var(--border-strong);
+	margin: 0.75em 0;
+	padding: 0.15em 0 0.15em 1rem;
+	color: var(--ink-secondary);
+	font-style: italic;
+}
+
+/* Inline Code & Code Blocks */
+.ebb-md-editor .ProseMirror code {
+	font-family: var(--font-mono);
+	font-size: 0.84em;
+	background: var(--bg-recessed);
+	border: 1px solid var(--border-hairline);
+	border-radius: 4px;
+	padding: 0.1em 0.35em;
+}
+
+.ebb-md-editor .ProseMirror pre {
+	background: var(--bg-recessed);
+	border: 1px solid var(--border-hairline);
+	border-radius: var(--radius-md);
+	padding: 0.85rem 1rem;
+	overflow-x: auto;
+	margin: 0.75em 0;
+}
+
+.ebb-md-editor .ProseMirror pre code {
+	background: transparent;
+	border: none;
+	padding: 0;
+	font-size: 0.83rem;
+	line-height: 1.55;
+}
+
+.ebb-md-editor .ProseMirror hr {
+	border: none;
+	border-top: 1px solid var(--border-hairline);
+	margin: 1.25em 0;
+}
+
+/* Placeholder */
+.ebb-md-editor .ProseMirror p.is-editor-empty:first-child::before {
+	content: attr(data-placeholder);
+	float: left;
+	color: var(--ink-muted);
+	pointer-events: none;
+	height: 0;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+	width: 7px;
+	height: 7px;
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--border-strong);
+	border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--ink-muted);
+}

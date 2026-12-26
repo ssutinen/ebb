@@ -1,0 +1,34 @@
+# Ebb
+
+> **Local-first, zero-maintenance personal organization web app.**
+> Important work surfaces naturally, low-value noise quietly washes away, and inaction is treated as a valid user input rather than a failure state.
+
+Built with **SvelteKit (Svelte 5)**, **TypeScript**, **TipTap** (live inline-rendered Markdown), and Vanilla CSS.
+
+---
+
+## Core Design
+
+- **Zero Upfront Tax (Capture Bar):** Pinned at the top and focusable anywhere with `/` or `Cmd/Ctrl + K`. Press `Enter` to drop plain text into The Pile. Concrete dates/times trigger an optional **Hard deadline?** chip (`soft` remains default unless explicitly confirmed). Strictly optional shorthand (`!low`, `!focus`, `@work`, `~context`).
+- **Signal Integrity (Hard Anchors Strip):** Displays only real external deadlines due today or within 48 hours. Hidden completely when empty. No fake due dates, no red overdue counters.
+- **Constrained Focus (Active 3):** Three fixed, spatially stable slots (`01`, `02`, `03`). Completing Slot 1 leaves Slot 1 open rather than shifting Slots 2 and 3 upward. Promoting a 4th item prompts a quick swap.
+- **Low-Noise Writing (Live Inline-Rendered Markdown):** Every item has a 1-line `breadcrumb` (surfaced on cards and status receipts) and a private slide-over `notes` scratchpad rendered live inline as you type (`#`, `**bold**`, `*italic*`, `- `, `1. `, `[ ] ` informal checkboxes, `` `code` ``, ```` ``` ````, `> `, `[label](url)`, and paste-URL-over-selection)—serialized cleanly to portable CommonMark/GFM.
+- **Decay by Default (The Pile & Compost):** Soft items visually fade (`100% → 75% → 50% → 30%`) over `decayDays` (default 10, configurable 7–14) untouched, then silently compost. Editing notes refreshes `lastTouchedAt`. Composted items and their notes stay instantly searchable and rescuable in one click.
+- **Just Hand Me One:** Single-item choice-overload bypass with optional **Low Battery** filter (`Pull into Active`, `Pass`, `Let it go`).
+- **Guilt-Free Recovery (Fresh Slate):** Returning after `amnesiaDays` of inactivity offers to sweep stale soft items cleanly into Compost while keeping real Hard Anchors intact.
+- **Zero-Overhead Status Receipts:** Weekly or biweekly digest pulled directly from completed items and parked breadcrumbs (excluding private item notes by default), paired with an inline-rendered Markdown blockers scratchpad and 1-click Copy as Markdown.
+
+## Development
+
+```bash
+npm install
+npm run dev
+```
+
+## Checks & Tests
+
+```bash
+npm run test
+npm run check
+npm run build
+```
