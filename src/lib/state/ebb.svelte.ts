@@ -5,7 +5,8 @@ import type {
 	Item,
 	ItemKind,
 	ReceiptCadence,
-	UserSettings
+	UserSettings,
+	Workspace
 } from '../types';
 import {
 	applyFreshSlate,
@@ -24,11 +25,13 @@ import {
 	type ActiveSlotsTuple
 } from '../engine/slots';
 import {
+	createDefaultWorkspaces,
 	createEmptyState,
 	createSeedState,
 	exportStateAsMarkdown,
 	generateId,
 	loadState,
+	normalizeState,
 	saveState
 } from '../engine/storage';
 
@@ -42,6 +45,8 @@ export interface CaptureOptions {
 }
 
 class EbbStore {
+	workspaces = $state<Workspace[]>(createDefaultWorkspaces(new Date()));
+	activeWorkspaceId = $state<string>('work');
 	items = $state<Item[]>([]);
 	settings = $state<UserSettings>({
 		decayDays: 10,
@@ -49,7 +54,6 @@ class EbbStore {
 		receiptCadence: 'weekly',
 		lastActiveSessionAt: new Date().toISOString()
 	});
-	receiptScratchpad = $state<string>('');
 	theme = $state<'light' | 'dark' | 'system'>('light');
 	now = $state<Date>(new Date());
 
@@ -69,13 +73,23 @@ class EbbStore {
 	private toastTimer: ReturnType<typeof setTimeout> | null = null;
 	private clockTimer: ReturnType<typeof setInterval> | null = null;
 
-	// Derived views
-	activeSlots = $derived<ActiveSlotsTuple>(getActiveSlots(this.items));
-	upcomingAnchors = $derived<Item[]>(getUpcomingAnchors(this.items, this.now));
-	futureAnchors = $derived<Item[]>(getFutureAnchors(this.items, this.now));
-	pileItems = $derived<Item[]>(getSortedPileItems(this.items, this.settings, this.now));
+	// Derived active workspace & workspace-scoped views
+	activeWorkspace = $derived<Workspace>(
+		this.workspaces.find((w) => w.id === this.activeWorkspaceId) ?? this.workspaces[0]
+	);
+
+	receiptScratchpad = $derived<string>(this.activeWorkspace?.receiptScratchpad ?? '');
+
+	workspaceItems = $derived<Item[]>(
+		this.items.filter((i) => i.workspaceId === this.activeWorkspaceId)
+	);
+
+	activeSlots = $derived<ActiveSlotsTuple>(getActiveSlots(this.workspaceItems));
+	upcomingAnchors = $derived<Item[]>(getUpcomingAnchors(this.workspaceItems, this.now));
+	futureAnchors = $derived<Item[]>(getFutureAnchors(this.workspaceItems, this.now));
+	pileItems = $derived<Item[]>(getSortedPileItems(this.workspaceItems, this.settings, this.now));
 	compostedItems = $derived<Item[]>(
-		this.items
+		this.workspaceItems
 			.filter((i) => i.status === 'composted')
 			.sort(
 				(a, b) =>
@@ -83,7 +97,7 @@ class EbbStore {
 					new Date(a.compostedAt ?? a.lastTouchedAt).getTime()
 			)
 	);
-	doneToday = $derived<Item[]>(getDoneToday(this.items, this.now));
+	doneToday = $derived<Item[]>(getDoneToday(this.workspaceItems, this.now));
 	activeNoteItem = $derived<Item | null>(
 		this.activeNoteItemId
 			? (this.items.find((i) => i.id === this.activeNoteItemId) ?? null)
@@ -99,27 +113,17 @@ class EbbStore {
 		const loaded = loadState(new Date());
 		const currentNow = new Date();
 		this.now = currentNow;
+		this.workspaces = loaded.workspaces;
+		this.activeWorkspaceId = loaded.activeWorkspaceId;
 		this.settings = loaded.settings;
-		this.receiptScratchpad = loaded.receiptScratchpad;
 		this.theme = loaded.theme;
 
-		// Check Guilt-Free Recovery (Amnesia Fresh Slate) before updating lastActiveSessionAt
-		const daysAway = getDaysAway(loaded.settings, currentNow);
-		const needsFreshSlate = shouldTriggerFreshSlate(loaded.settings, loaded.items, currentNow);
-
-		// Silently compost untouched soft items past decayDays
+		// Silently compost untouched soft items past decayDays across all workspaces
 		const { items: sweptItems } = sweepCompost(loaded.items, loaded.settings, currentNow);
 		this.items = sweptItems;
 
-		if (needsFreshSlate) {
-			this.freshSlateDaysAway = daysAway;
-			this.freshSlatePromptOpen = true;
-		} else {
-			this.settings = {
-				...this.settings,
-				lastActiveSessionAt: currentNow.toISOString()
-			};
-		}
+		// Check Guilt-Free Recovery (Amnesia Fresh Slate) for the active workspace
+		this.checkFreshSlateForActiveWorkspace(currentNow);
 
 		this.hydrated = true;
 		this.applyThemeAttribute();
@@ -136,6 +140,36 @@ class EbbStore {
 		};
 	}
 
+	private checkFreshSlateForActiveWorkspace(currentNow: Date) {
+		const ws = this.workspaces.find((w) => w.id === this.activeWorkspaceId);
+		if (!ws) return;
+		const wsItems = this.items.filter((i) => i.workspaceId === ws.id);
+		const daysAway = getDaysAway(this.settings, currentNow, ws.lastActiveSessionAt);
+		const needsFreshSlate = shouldTriggerFreshSlate(
+			this.settings,
+			wsItems,
+			currentNow,
+			ws.lastActiveSessionAt
+		);
+
+		if (needsFreshSlate) {
+			this.freshSlateDaysAway = daysAway;
+			this.freshSlatePromptOpen = true;
+		} else {
+			this.touchWorkspaceSession(ws.id, currentNow.toISOString());
+		}
+	}
+
+	private touchWorkspaceSession(workspaceId: string, nowIso: string) {
+		this.workspaces = this.workspaces.map((ws) =>
+			ws.id === workspaceId ? { ...ws, lastActiveSessionAt: nowIso } : ws
+		);
+		this.settings = {
+			...this.settings,
+			lastActiveSessionAt: nowIso
+		};
+	}
+
 	private tickNow() {
 		const currentNow = new Date();
 		this.now = currentNow;
@@ -149,10 +183,11 @@ class EbbStore {
 	private persist() {
 		if (!this.hydrated || typeof window === 'undefined') return;
 		const snapshot: EbbState = {
-			version: 1,
+			version: 2,
+			workspaces: this.workspaces,
+			activeWorkspaceId: this.activeWorkspaceId,
 			items: this.items,
 			settings: this.settings,
-			receiptScratchpad: this.receiptScratchpad,
 			theme: this.theme
 		};
 		saveState(snapshot);
@@ -183,12 +218,120 @@ class EbbStore {
 		this.persist();
 	}
 
+	// --- Workspace Management ---
+
+	switchWorkspace(workspaceId: string) {
+		if (workspaceId === this.activeWorkspaceId) return;
+		const target = this.workspaces.find((w) => w.id === workspaceId);
+		if (!target) return;
+
+		this.activeWorkspaceId = workspaceId;
+		this.activeNoteItemId = null;
+		this.pendingSwapItemId = null;
+		this.pickOneOpen = false;
+		this.receiptOpen = false;
+
+		const currentNow = new Date();
+		this.now = currentNow;
+		this.checkFreshSlateForActiveWorkspace(currentNow);
+		this.persist();
+		this.showToast(`Switched to ${target.name}`);
+	}
+
+	createWorkspace(name: string, enableReceipts = false): Workspace | null {
+		const trimmed = name.trim();
+		if (!trimmed) return null;
+		const nowIso = new Date().toISOString();
+		const newWs: Workspace = {
+			id: generateId(),
+			name: trimmed,
+			enableReceipts,
+			lastActiveSessionAt: nowIso,
+			receiptScratchpad: ''
+		};
+		this.workspaces = [...this.workspaces, newWs];
+		this.activeWorkspaceId = newWs.id;
+		this.activeNoteItemId = null;
+		this.pileOpen = false;
+		this.persist();
+		this.showToast(`Created ${trimmed} workspace`);
+		return newWs;
+	}
+
+	renameWorkspace(workspaceId: string, name: string) {
+		const trimmed = name.trim();
+		if (!trimmed) return;
+		this.workspaces = this.workspaces.map((ws) =>
+			ws.id === workspaceId ? { ...ws, name: trimmed } : ws
+		);
+		this.persist();
+	}
+
+	toggleWorkspaceReceipts(workspaceId: string) {
+		this.workspaces = this.workspaces.map((ws) =>
+			ws.id === workspaceId ? { ...ws, enableReceipts: !ws.enableReceipts } : ws
+		);
+		this.persist();
+	}
+
+	deleteWorkspace(workspaceId: string) {
+		if (this.workspaces.length <= 1) return;
+		const target = this.workspaces.find((w) => w.id === workspaceId);
+		if (!target) return;
+
+		const remaining = this.workspaces.filter((w) => w.id !== workspaceId);
+		const fallbackId = remaining[0].id;
+
+		// Preserve any items by moving them safely to the fallback workspace's Pile
+		this.items = this.items.map((item) => {
+			if (item.workspaceId !== workspaceId) return item;
+			return {
+				...item,
+				workspaceId: fallbackId,
+				status: item.status === 'active' ? 'pile' : item.status,
+				activeSlot: null
+			};
+		});
+
+		this.workspaces = remaining;
+		if (this.activeWorkspaceId === workspaceId) {
+			this.activeWorkspaceId = fallbackId;
+		}
+		this.activeNoteItemId = null;
+		this.persist();
+		this.showToast(`Removed ${target.name} workspace`);
+	}
+
+	moveItemToWorkspace(itemId: string, targetWorkspaceId: string) {
+		const targetWs = this.workspaces.find((w) => w.id === targetWorkspaceId);
+		if (!targetWs) return;
+		const nowIso = new Date().toISOString();
+
+		this.items = this.items.map((item) => {
+			if (item.id !== itemId) return item;
+			return {
+				...item,
+				workspaceId: targetWorkspaceId,
+				status: item.status === 'active' ? 'pile' : item.status,
+				activeSlot: null,
+				lastTouchedAt: nowIso
+			};
+		});
+
+		if (this.activeNoteItemId === itemId) {
+			this.activeNoteItemId = null;
+		}
+		this.persist();
+		this.showToast(`Moved to ${targetWs.name}`);
+	}
+
 	// --- Core Item Actions ---
 
 	captureItem(opts: CaptureOptions): Item {
 		const nowIso = new Date().toISOString();
 		const newItem: Item = {
 			id: generateId(),
+			workspaceId: this.activeWorkspaceId,
 			text: opts.text.trim(),
 			kind: opts.kind,
 			status: 'pile',
@@ -197,7 +340,7 @@ class EbbStore {
 			notes: null,
 			energy: opts.energy,
 			contextCue: opts.contextCue,
-			includeInReceipt: opts.includeInReceipt,
+			includeInReceipt: opts.includeInReceipt || Boolean(this.activeWorkspace?.enableReceipts),
 			deadlineAt: opts.kind === 'anchor' ? opts.deadlineAt : null,
 			createdAt: nowIso,
 			lastTouchedAt: nowIso,
@@ -207,13 +350,13 @@ class EbbStore {
 		};
 
 		this.items = [newItem, ...this.items];
-		this.settings = { ...this.settings, lastActiveSessionAt: nowIso };
+		this.touchWorkspaceSession(this.activeWorkspaceId, nowIso);
 		this.persist();
 
 		if (newItem.kind === 'anchor') {
-			this.showToast('Added to Hard Anchors');
+			this.showToast(`Added to ${this.activeWorkspace.name} Hard Anchors`);
 		} else {
-			this.showToast('Dropped into The Pile');
+			this.showToast(`Dropped into ${this.activeWorkspace.name} Pile`);
 		}
 		return newItem;
 	}
@@ -226,13 +369,14 @@ class EbbStore {
 			return;
 		}
 
-		const slot = preferredSlot ?? findFirstOpenSlot(this.items);
+		const wsItems = this.items.filter((i) => i.workspaceId === targetItem.workspaceId);
+		const slot = preferredSlot ?? findFirstOpenSlot(wsItems);
 		if (slot !== null) {
 			this.items = promoteToSlot(this.items, itemId, slot, new Date());
 			this.persist();
 			this.showToast(`Placed in Slot ${slot}`);
 		} else {
-			// Capacity enforcement: Active 3 is full, prompt quick swap
+			// Capacity enforcement: Active 3 in this workspace is full, prompt quick swap
 			this.pendingSwapItemId = itemId;
 		}
 	}
@@ -402,7 +546,7 @@ class EbbStore {
 		this.showToast('Removed');
 	}
 
-	// --- Navigation / Drawers ---
+	// --- Navigation ---
 
 	openNotes(itemId: string) {
 		this.activeNoteItemId = itemId;
@@ -421,30 +565,24 @@ class EbbStore {
 		this.pileOpen = false;
 	}
 
-	// --- Guilt-Free Recovery (Fresh Slate) ---
+	// --- Guilt-Free Recovery (Fresh Slate — scoped to active workspace) ---
 
 	acceptFreshSlate() {
 		const now = new Date();
-		const { items, sweptCount } = applyFreshSlate(this.items, now);
+		const { items, sweptCount } = applyFreshSlate(this.items, now, this.activeWorkspaceId);
 		this.items = items;
-		this.settings = {
-			...this.settings,
-			lastActiveSessionAt: now.toISOString()
-		};
+		this.touchWorkspaceSession(this.activeWorkspaceId, now.toISOString());
 		this.freshSlatePromptOpen = false;
 		this.persist();
 		this.showToast(
 			sweptCount > 0
-				? `Fresh slate ready — ${sweptCount} soft ${sweptCount === 1 ? 'item' : 'items'} quietly composted`
-				: 'Fresh slate ready'
+				? `${this.activeWorkspace.name} fresh slate ready — ${sweptCount} soft ${sweptCount === 1 ? 'item' : 'items'} composted`
+				: `${this.activeWorkspace.name} fresh slate ready`
 		);
 	}
 
 	dismissFreshSlate() {
-		this.settings = {
-			...this.settings,
-			lastActiveSessionAt: new Date().toISOString()
-		};
+		this.touchWorkspaceSession(this.activeWorkspaceId, new Date().toISOString());
 		this.freshSlatePromptOpen = false;
 		this.persist();
 	}
@@ -462,7 +600,9 @@ class EbbStore {
 	}
 
 	updateReceiptScratchpad(markdown: string) {
-		this.receiptScratchpad = markdown;
+		this.workspaces = this.workspaces.map((ws) =>
+			ws.id === this.activeWorkspaceId ? { ...ws, receiptScratchpad: markdown } : ws
+		);
 		this.persist();
 	}
 
@@ -470,12 +610,12 @@ class EbbStore {
 		this.updateSettings({ receiptCadence: cadence });
 	}
 
-	// --- Search across ALL items (Active, Pile, Done, Composted) ---
+	// --- Search strictly inside active workspace (Active, Pile, Done, Composted) ---
 
 	searchItems(query: string): Item[] {
 		const q = query.trim().toLowerCase();
 		if (!q) return [];
-		return this.items
+		return this.workspaceItems
 			.filter((item) => {
 				const haystack = [
 					item.text,
@@ -497,10 +637,11 @@ class EbbStore {
 
 	getExportJson(): string {
 		const snapshot: EbbState = {
-			version: 1,
+			version: 2,
+			workspaces: this.workspaces,
+			activeWorkspaceId: this.activeWorkspaceId,
 			items: this.items,
 			settings: this.settings,
-			receiptScratchpad: this.receiptScratchpad,
 			theme: this.theme
 		};
 		return JSON.stringify(snapshot, null, 2);
@@ -508,30 +649,27 @@ class EbbStore {
 
 	getExportMarkdown(): string {
 		return exportStateAsMarkdown({
-			version: 1,
+			version: 2,
+			workspaces: this.workspaces,
+			activeWorkspaceId: this.activeWorkspaceId,
 			items: this.items,
 			settings: this.settings,
-			receiptScratchpad: this.receiptScratchpad,
 			theme: this.theme
 		});
 	}
 
 	importJson(raw: string): boolean {
 		try {
-			const parsed = JSON.parse(raw) as Partial<EbbState>;
+			const parsed = JSON.parse(raw);
 			if (!parsed || !Array.isArray(parsed.items)) return false;
-			this.items = parsed.items;
-			if (parsed.settings) {
-				this.settings = {
-					decayDays: Math.min(14, Math.max(7, Number(parsed.settings.decayDays ?? 10))),
-					amnesiaDays: Math.min(30, Math.max(2, Number(parsed.settings.amnesiaDays ?? 7))),
-					receiptCadence: parsed.settings.receiptCadence === 'biweekly' ? 'biweekly' : 'weekly',
-					lastActiveSessionAt: new Date().toISOString()
-				};
-			}
-			if (typeof parsed.receiptScratchpad === 'string') {
-				this.receiptScratchpad = parsed.receiptScratchpad;
-			}
+			const normalized = normalizeState(parsed, new Date());
+			this.workspaces = normalized.workspaces;
+			this.activeWorkspaceId = normalized.activeWorkspaceId;
+			this.items = normalized.items;
+			this.settings = normalized.settings;
+			this.theme = normalized.theme;
+			this.activeNoteItemId = null;
+			this.applyThemeAttribute();
 			this.persist();
 			this.showToast('Backup restored');
 			return true;
@@ -542,43 +680,55 @@ class EbbStore {
 
 	resetToSampleData() {
 		const seed = createSeedState(new Date());
+		this.workspaces = seed.workspaces;
+		this.activeWorkspaceId = seed.activeWorkspaceId;
 		this.items = seed.items;
 		this.settings = seed.settings;
-		this.receiptScratchpad = '';
 		this.activeNoteItemId = null;
 		this.persist();
-		this.showToast('Sample tide loaded');
+		this.showToast('Sample Work & Personal tides loaded');
 	}
 
 	clearToEmptySlate() {
 		const empty = createEmptyState(new Date());
+		this.workspaces = empty.workspaces;
+		this.activeWorkspaceId = empty.activeWorkspaceId;
 		this.items = empty.items;
 		this.settings = empty.settings;
-		this.receiptScratchpad = '';
 		this.activeNoteItemId = null;
 		this.persist();
-		this.showToast('Cleared to an open slate');
+		this.showToast('Cleared to open slates');
 	}
 
 	/**
-	 * Lets the user preview how Ebb's tide feels after being away (e.g. 8 days):
-	 * ages soft items and triggers the Guilt-Free Recovery sheet.
+	 * Preview how the active workspace feels after being away (e.g. 8 days):
+	 * ages soft items in the active workspace and triggers Guilt-Free Recovery.
 	 */
 	previewAbsence(days: number) {
 		const shiftMs = days * 86400000;
 		const now = new Date();
-		this.items = this.items.map((item) => ({
-			...item,
-			lastTouchedAt: new Date(new Date(item.lastTouchedAt).getTime() - shiftMs).toISOString()
-		}));
-		this.settings = {
-			...this.settings,
-			lastActiveSessionAt: new Date(now.getTime() - shiftMs).toISOString()
-		};
+		const wsId = this.activeWorkspaceId;
+
+		this.items = this.items.map((item) =>
+			item.workspaceId === wsId
+				? {
+						...item,
+						lastTouchedAt: new Date(new Date(item.lastTouchedAt).getTime() - shiftMs).toISOString()
+					}
+				: item
+		);
+
+		const shiftedSessionIso = new Date(now.getTime() - shiftMs).toISOString();
+		this.workspaces = this.workspaces.map((ws) =>
+			ws.id === wsId ? { ...ws, lastActiveSessionAt: shiftedSessionIso } : ws
+		);
+
 		const { items } = sweepCompost(this.items, this.settings, now);
 		this.items = items;
 		this.settingsOpen = false;
-		if (shouldTriggerFreshSlate(this.settings, this.items, now)) {
+
+		const wsItems = this.items.filter((i) => i.workspaceId === wsId);
+		if (shouldTriggerFreshSlate(this.settings, wsItems, now, shiftedSessionIso)) {
 			this.freshSlateDaysAway = days;
 			this.freshSlatePromptOpen = true;
 		}

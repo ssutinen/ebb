@@ -134,8 +134,12 @@ export function getFutureAnchors(items: Item[], now: Date = new Date()): Item[] 
  * Checks whether the user has been away long enough (>= amnesiaDays)
  * to offer a Guilt-Free Recovery (Fresh Slate).
  */
-export function getDaysAway(settings: UserSettings, now: Date = new Date()): number {
-  const lastActive = new Date(settings.lastActiveSessionAt).getTime();
+export function getDaysAway(
+  settings: UserSettings,
+  now: Date = new Date(),
+  lastActiveSessionAtOverride?: string
+): number {
+  const lastActive = new Date(lastActiveSessionAtOverride ?? settings.lastActiveSessionAt).getTime();
   if (Number.isNaN(lastActive)) return 0;
   return Math.max(0, Math.floor((now.getTime() - lastActive) / MS_PER_DAY));
 }
@@ -143,9 +147,10 @@ export function getDaysAway(settings: UserSettings, now: Date = new Date()): num
 export function shouldTriggerFreshSlate(
   settings: UserSettings,
   items: Item[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  lastActiveSessionAtOverride?: string
 ): boolean {
-  const daysAway = getDaysAway(settings, now);
+  const daysAway = getDaysAway(settings, now, lastActiveSessionAtOverride);
   if (daysAway < settings.amnesiaDays) return false;
   return items.some(
     (item) => item.kind === 'soft' && (item.status === 'active' || item.status === 'pile')
@@ -155,15 +160,18 @@ export function shouldTriggerFreshSlate(
 /**
  * Sweeps stale soft items from Active and Pile into Composted cleanly,
  * preserving Hard Anchors and keeping everything searchable/rescuable.
+ * When workspaceId is provided, only items in that workspace are swept.
  */
 export function applyFreshSlate(
   items: Item[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  workspaceId?: string
 ): { items: Item[]; sweptCount: number } {
   const nowIso = now.toISOString();
   let sweptCount = 0;
 
   const updated = items.map((item) => {
+    if (workspaceId && item.workspaceId !== workspaceId) return item;
     if (item.kind === 'soft' && (item.status === 'active' || item.status === 'pile')) {
       sweptCount += 1;
       return {

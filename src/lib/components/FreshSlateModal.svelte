@@ -3,8 +3,9 @@
 	import { ebb } from '../state/ebb.svelte';
 
 	const staleSoftCount = $derived(
-		ebb.items.filter((i) => i.kind === 'soft' && (i.status === 'active' || i.status === 'pile'))
-			.length
+		ebb.workspaceItems.filter(
+			(i) => i.kind === 'soft' && (i.status === 'active' || i.status === 'pile')
+		).length
 	);
 	const anchorCount = $derived(ebb.upcomingAnchors.length + ebb.futureAnchors.length);
 </script>
@@ -22,10 +23,10 @@
 				<Waves size={22} />
 			</div>
 
-			<h2>Welcome back.</h2>
+			<h2>Welcome back to {ebb.activeWorkspace.name}.</h2>
 			<p class="fresh-copy">
-				It has been <strong>{ebb.freshSlateDaysAway} days</strong> since your last tide. Instead of
-				handing you a wall of overdue debt, Ebb can sweep
+				It has been <strong>{ebb.freshSlateDaysAway} days</strong> since your last tide here.
+				Instead of handing you a wall of overdue debt, Ebb can sweep
 				<strong>{staleSoftCount} soft {staleSoftCount === 1 ? 'item' : 'items'}</strong> quietly into
 				Compost so you can begin cleanly in seconds.
 			</p>

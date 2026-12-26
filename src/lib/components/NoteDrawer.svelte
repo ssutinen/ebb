@@ -197,15 +197,17 @@
 								<span>Focus</span>
 							</button>
 
-							<button
-								type="button"
-								class={['meta-toggle', item.includeInReceipt && 'active-accent']}
-								onclick={() =>
-									ebb.updateItem(item.id, { includeInReceipt: !item.includeInReceipt })}
-							>
-								<ReceiptText size={13} />
-								<span>In receipt</span>
-							</button>
+							{#if ebb.activeWorkspace?.enableReceipts}
+								<button
+									type="button"
+									class={['meta-toggle', item.includeInReceipt && 'active-accent']}
+									onclick={() =>
+										ebb.updateItem(item.id, { includeInReceipt: !item.includeInReceipt })}
+								>
+									<ReceiptText size={13} />
+									<span>In receipt</span>
+								</button>
+							{/if}
 
 							<button
 								type="button"
@@ -229,6 +231,19 @@
 										contextCue: e.currentTarget.value.trim() ? e.currentTarget.value : null
 									})}
 							/>
+
+							{#if ebb.workspaces.length > 1}
+								<select
+									class="workspace-select"
+									aria-label="Workspace"
+									value={item.workspaceId}
+									onchange={(e) => ebb.moveItemToWorkspace(item.id, e.currentTarget.value)}
+								>
+									{#each ebb.workspaces as ws (ws.id)}
+										<option value={ws.id}>Workspace: {ws.name}</option>
+									{/each}
+								</select>
+							{/if}
 
 							{#if item.kind === 'anchor'}
 								<input
@@ -501,7 +516,8 @@
 	}
 
 	.context-input,
-	.deadline-input {
+	.deadline-input,
+	.workspace-select {
 		padding: 6px 11px;
 		border-radius: var(--radius-sm);
 		border: 1px solid var(--border-hairline);
@@ -511,6 +527,10 @@
 		outline: none;
 	}
 
+	.workspace-select {
+		cursor: pointer;
+	}
+
 	.context-input {
 		flex: 1;
 		min-width: 180px;
@@ -518,7 +538,8 @@
 	}
 
 	.context-input:focus,
-	.deadline-input:focus {
+	.deadline-input:focus,
+	.workspace-select:focus {
 		border-color: var(--accent);
 	}
 

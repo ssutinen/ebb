@@ -11,12 +11,14 @@ import {
 import { getActiveSlots, pickOneFromPile, promoteToSlot } from './slots';
 import { editorJsonToMarkdown, markdownToEditorHtml } from './markdown';
 import { buildReceiptData, formatReceiptMarkdown } from './receipts';
+import { normalizeState } from './storage';
 
 const NOW = new Date('2026-12-26T12:00:00.000Z');
 
 function makeItem(overrides: Partial<Item> = {}): Item {
 	return {
 		id: 'item-1',
+		workspaceId: 'work',
 		text: 'Test task',
 		kind: 'soft',
 		status: 'pile',
@@ -274,3 +276,60 @@ describe('Zero-Overhead Status Receipts', () => {
 		expect(md).not.toContain('MORE PRIVATE NOTES');
 	});
 });
+
+describe('Multi-Workspace Isolation & Migration', () => {
+	it('keeps Active 3 slot swaps isolated per workspace', () => {
+		const items = [
+			makeItem({ id: 'work-s1', workspaceId: 'work', status: 'active', activeSlot: 1 }),
+			makeItem({ id: 'personal-s1', workspaceId: 'personal', status: 'active', activeSlot: 1 }),
+			makeItem({ id: 'work-incoming', workspaceId: 'work', status: 'pile', activeSlot: null })
+		];
+
+		const next = promoteToSlot(items, 'work-incoming', 1, NOW);
+		expect(next.find((i) => i.id === 'work-incoming')?.activeSlot).toBe(1);
+		expect(next.find((i) => i.id === 'work-s1')?.status).toBe('pile');
+		// Personal workspace Slot 1 must remain completely untouched
+		expect(next.find((i) => i.id === 'personal-s1')?.status).toBe('active');
+		expect(next.find((i) => i.id === 'personal-s1')?.activeSlot).toBe(1);
+	});
+
+	it('sweeps Fresh Slate only for the active workspace without touching others', () => {
+		const items = [
+			makeItem({ id: 'w1', workspaceId: 'work', status: 'active', activeSlot: 1 }),
+			makeItem({ id: 'p1', workspaceId: 'personal', status: 'active', activeSlot: 1 })
+		];
+
+		const { items: swept, sweptCount } = applyFreshSlate(items, NOW, 'work');
+		expect(sweptCount).toBe(1);
+		expect(swept.find((i) => i.id === 'w1')?.status).toBe('composted');
+		expect(swept.find((i) => i.id === 'p1')?.status).toBe('active');
+		expect(swept.find((i) => i.id === 'p1')?.activeSlot).toBe(1);
+	});
+
+	it('migrates legacy v1 single-workspace state into separate Work and Personal workspaces', () => {
+		const legacy = {
+			version: 1,
+			items: [
+				{
+					...makeItem({ id: 'w-item', includeInReceipt: true }),
+					workspaceId: undefined
+				},
+				{
+					...makeItem({ id: 'p-item', includeInReceipt: false }),
+					workspaceId: undefined
+				}
+			],
+			settings: DEFAULT_SETTINGS,
+			receiptScratchpad: '- Waiting on review'
+		};
+
+		const migrated = normalizeState(legacy, NOW);
+		expect(migrated.workspaces.map((w) => w.id)).toEqual(['work', 'personal']);
+		expect(migrated.items.find((i) => i.id === 'w-item')?.workspaceId).toBe('work');
+		expect(migrated.items.find((i) => i.id === 'p-item')?.workspaceId).toBe('personal');
+		expect(migrated.workspaces.find((w) => w.id === 'work')?.receiptScratchpad).toBe(
+			'- Waiting on review'
+		);
+	});
+});
+

@@ -9,6 +9,7 @@ Built with **SvelteKit (Svelte 5)**, **TypeScript**, **TipTap** (live inline-ren
 
 ## Core Design
 
+- **Separate Workspaces (Work, Personal, & Custom):** Default separation between **Work** and **Personal** (plus custom workspaces in Settings). Each workspace is an isolated tide with its own Hard Anchors, Active 3 slots, Pile, Compost, absence timer, and optional Status Receipts—switchable in one click from the header or via `Alt+1` / `Alt+2`.
 - **Zero Upfront Tax (Capture Bar):** Pinned at the top and focusable anywhere with `/` or `Cmd/Ctrl + K`. Press `Enter` to drop plain text into The Pile. Concrete dates/times trigger an optional **Hard deadline?** chip (`soft` remains default unless explicitly confirmed). Strictly optional shorthand (`!low`, `!focus`, `@work`, `~context`).
 - **Signal Integrity (Hard Anchors Strip):** Displays only real external deadlines due today or within 48 hours. Hidden completely when empty. No fake due dates, no red overdue counters.
 - **Constrained Focus (Active 3):** Three fixed, spatially stable slots (`01`, `02`, `03`). Completing Slot 1 leaves Slot 1 open rather than shifting Slots 2 and 3 upward. Promoting a 4th item prompts a quick swap.

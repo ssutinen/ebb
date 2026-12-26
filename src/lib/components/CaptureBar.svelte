@@ -151,8 +151,8 @@
 			class="capture-input"
 			bind:value={rawText}
 			placeholder={isExplicitSearch
-				? 'Search active, pile, notes, or composted items…'
-				: 'Drop a thought into the tide…'}
+				? `Search ${ebb.activeWorkspace.name} items, notes, or compost…`
+				: `Drop a thought into ${ebb.activeWorkspace.name}…`}
 			autocomplete="off"
 			spellcheck="true"
 			onfocus={() => (isFocused = true)}

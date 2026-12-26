@@ -41,6 +41,9 @@ export function promoteToSlot(
   now: Date = new Date()
 ): Item[] {
   const nowIso = now.toISOString();
+  const target = items.find((i) => i.id === itemId);
+  const targetWorkspaceId = target?.workspaceId;
+
   return items.map((item) => {
     if (item.id === itemId) {
       return {
@@ -52,7 +55,11 @@ export function promoteToSlot(
         completedAt: null,
       };
     }
-    if (item.status === 'active' && item.activeSlot === targetSlot) {
+    if (
+      item.status === 'active' &&
+      item.activeSlot === targetSlot &&
+      (!targetWorkspaceId || item.workspaceId === targetWorkspaceId)
+    ) {
       return {
         ...item,
         status: 'pile',

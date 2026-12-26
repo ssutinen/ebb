@@ -8,7 +8,9 @@
 	let excludedIds = $state<Set<string>>(new Set());
 	let extraIncludedIds = $state<Set<string>>(new Set());
 
-	const data = $derived(buildReceiptData(ebb.items, ebb.settings.receiptCadence, ebb.now));
+	const data = $derived(
+		buildReceiptData(ebb.workspaceItems, ebb.settings.receiptCadence, ebb.now)
+	);
 
 	function isSelected(id: string, defaultInclude: boolean): boolean {
 		if (excludedIds.has(id)) return false;
@@ -81,7 +83,9 @@
 						<ReceiptText size={17} />
 						<h2>Status Receipt</h2>
 					</div>
-					<span class="head-window">{data.windowLabel} · {ebb.settings.receiptCadence}</span>
+					<span class="head-window"
+						>{ebb.activeWorkspace.name} · {data.windowLabel} · {ebb.settings.receiptCadence}</span
+					>
 				</div>
 
 				<div class="head-actions">
@@ -172,7 +176,7 @@
 					</div>
 					<div class="scratchpad-box">
 						<InlineMarkdownEditor
-							itemKey="receipt-scratchpad"
+							itemKey={`receipt-scratchpad-${ebb.activeWorkspaceId}`}
 							value={ebb.receiptScratchpad}
 							compact={true}
 							placeholder="Optional blockers, upcoming focus, or shoutouts…"

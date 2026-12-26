@@ -4,8 +4,17 @@ export type EnergyLevel = 'low' | 'focus' | null;
 export type ActiveSlotNumber = 1 | 2 | 3;
 export type ReceiptCadence = 'weekly' | 'biweekly';
 
+export interface Workspace {
+  id: string;
+  name: string;
+  enableReceipts: boolean;
+  lastActiveSessionAt: string;
+  receiptScratchpad: string;
+}
+
 export interface Item {
   id: string;
+  workspaceId: string;
   text: string;
   kind: ItemKind;
   status: ItemStatus;
@@ -42,9 +51,10 @@ export interface UserSettings {
 
 export interface EbbState {
   version: number;
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
   items: Item[];
   settings: UserSettings;
-  receiptScratchpad: string; // Inline-rendered Markdown blockers/notes for status receipts
   theme: 'light' | 'dark' | 'system';
 }
 

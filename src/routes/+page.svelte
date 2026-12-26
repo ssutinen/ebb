@@ -49,6 +49,17 @@
 				return;
 			}
 
+			// Alt + 1..9 switches between workspaces quickly
+			if (e.altKey && !e.metaKey && !e.ctrlKey && e.key >= '1' && e.key <= '9') {
+				const idx = parseInt(e.key, 10) - 1;
+				const targetWs = ebb.workspaces[idx];
+				if (targetWs) {
+					e.preventDefault();
+					ebb.switchWorkspace(targetWs.id);
+				}
+				return;
+			}
+
 			// Escape closes topmost modal/drawer calmly
 			if (e.key === 'Escape') {
 				if (ebb.pendingSwapItemId) {
@@ -89,6 +100,23 @@
 				</span>
 				<span class="brand-name">ebb</span>
 			</button>
+
+			<div class="workspace-switcher" role="tablist" aria-label="Switch workspace">
+				{#each ebb.workspaces as ws, idx (ws.id)}
+					<button
+						type="button"
+						id={`workspace-tab-${ws.id}`}
+						role="tab"
+						aria-selected={ws.id === ebb.activeWorkspaceId}
+						class={['ws-pill', ws.id === ebb.activeWorkspaceId && 'active']}
+						title={`Switch to ${ws.name} (Alt+${idx + 1})`}
+						onclick={() => ebb.switchWorkspace(ws.id)}
+					>
+						{ws.name}
+					</button>
+				{/each}
+			</div>
+
 			<span class="brand-date">{todayFormatted}</span>
 		</div>
 
@@ -107,21 +135,23 @@
 				{/if}
 			</button>
 
-			<button
-				type="button"
-				id="open-receipt-btn"
-				class="nav-btn"
-				onclick={() => (ebb.receiptOpen = true)}
-			>
-				<ReceiptText size={15} />
-				<span>Receipt</span>
-			</button>
+			{#if ebb.activeWorkspace?.enableReceipts}
+				<button
+					type="button"
+					id="open-receipt-btn"
+					class="nav-btn"
+					onclick={() => (ebb.receiptOpen = true)}
+				>
+					<ReceiptText size={15} />
+					<span>Receipt</span>
+				</button>
+			{/if}
 
 			<button
 				type="button"
 				id="open-settings-btn"
 				class="nav-icon-btn"
-				title="Tide & Storage settings"
+				title="Workspaces, Tide & Storage"
 				aria-label="Settings"
 				onclick={() => (ebb.settingsOpen = true)}
 			>
@@ -223,6 +253,42 @@
 		letter-spacing: -0.02em;
 		line-height: 1;
 		color: var(--ink-primary);
+	}
+
+	.workspace-switcher {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		padding: 3px;
+		margin-left: 4px;
+		border-radius: 999px;
+		background: var(--bg-recessed);
+		border: 1px solid var(--border-hairline);
+		max-width: 340px;
+		overflow-x: auto;
+	}
+
+	.ws-pill {
+		padding: 4px 11px;
+		border-radius: 999px;
+		font-size: 0.8rem;
+		font-weight: 500;
+		color: var(--ink-muted);
+		white-space: nowrap;
+		transition:
+			background-color 150ms var(--ease-calm),
+			color 150ms var(--ease-calm),
+			box-shadow 150ms var(--ease-calm);
+	}
+
+	.ws-pill:hover {
+		color: var(--ink-primary);
+	}
+
+	.ws-pill.active {
+		background: var(--bg-surface);
+		color: var(--ink-primary);
+		box-shadow: 0 1px 2px rgba(24, 30, 33, 0.08);
 	}
 
 	.brand-date {

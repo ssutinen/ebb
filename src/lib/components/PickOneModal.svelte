@@ -16,7 +16,7 @@
 
 	const selection = $derived(
 		pickOneFromPile(
-			ebb.items,
+			ebb.workspaceItems,
 			ebb.settings,
 			{ lowBatteryOnly, passedIds },
 			ebb.now
